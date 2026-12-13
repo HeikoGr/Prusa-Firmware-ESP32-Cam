@@ -192,6 +192,8 @@ public:
   bool GetCameraFlashEnable();
   uint16_t GetCameraFlashTime();
   uint8_t GetCameraImageRotation();
+  bool SensorRotates180();
+  uint8_t GetExifOrientationTag();
 };
 
 extern Camera SystemCamera; ///< Camera object

@@ -17,6 +17,48 @@ Version format: `1.1.2-xiao-ov5640.N`, where `1.1.2` is the upstream base and
 
 ---
 
+## 1.1.2-xiao-ov5640.44 — 2026-12-13
+
+### Fixed — timelapse AVI had no index (VLC asked to build one before seeking)
+- The recorder (`avi.cpp`) wrote a correct RIFF/AVI header but no `idx1`
+  chunk. Players could play the file but could not seek it, and VLC showed
+  its "broken or missing index" prompt (seen on `tl_2026-12-13_00-23-09.avi`,
+  235 frames).
+- The size of every frame is now kept in a small PSRAM table (4 bytes a frame,
+  grown 4 KB at a time; a 24 h print at one frame every 10 s needs ~35 KB).
+  When the recording stops, a standard `idx1` is appended (offsets from the
+  `movi` code, every frame a key frame), then the header gets
+  `AVIF_HASINDEX`, the final RIFF size and `dwSuggestedBufferSize`.
+- The header is still rewritten after every frame, so a recording cut short by
+  a power loss still plays (without an index, as before). The index is written
+  and flushed before the RIFF size is grown, so a power loss during the index
+  write leaves that same playable file.
+- If the table cannot grow (no memory), the log says so and the file simply
+  ends without `idx1`, as before.
+- Tested off-device by running the same `avi.cpp` with the 235 frames of that recording: frame
+  data byte-identical to the old writer, `idx1` entries all match the chunks,
+  odd-length frames padded correctly, 2500-frame and no-memory runs OK. VLC
+  reports "HAS_INDEX ... created 235 index entries" and no index warning.
+
+### Fixed — timelapse AVI (and live stream) upside down with "Image rotation 180°"
+- "Image rotation" only set the EXIF orientation tag in photos. Prusa Connect
+  and browsers honour that tag, so photos looked right, but the AVI frames
+  (raw sensor JPEGs - AVI players ignore EXIF) and the live stream
+  (`CAMERA_EXIF_ROTATION_STREAM` is false) came out upside down. The camera in
+  the top corner of the Core One is set to 180°.
+- 180° is now done in the sensor: mirror and flip are both toggled (XOR with the
+  "Horizontal mirror" / "Vertical flip" switches, which still work on
+  top). Photos then get EXIF orientation 1, so nothing is turned twice. Photos,
+  Prusa Connect, the live stream and the AVI timelapse are all the right way up
+  from the same saved setting; changing the setting applies at once.
+- New `CAMERA_ROTATE_180_IN_SENSOR` in `mcu_cfg.h` (true). Set it to false to go
+  back to EXIF-only 180°.
+- 90° and 270° can't be done by the sensor, so they stay EXIF-only: photos are
+  turned, the stream and AVI are not.
+- Photos already on the SD card keep their old EXIF tag and still display
+  correctly. Pan/tilt for digital zoom follows the new mapping (no EXIF
+  rotation, so no pan compensation is needed for 180°).
+
 ## 1.1.2-xiao-ov5640.43 — 2026-12-05
 
 ### Fixed — photo upload failed when its size was an exact multiple of 2048 bytes

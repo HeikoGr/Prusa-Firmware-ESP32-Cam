@@ -380,8 +380,13 @@ void Camera::ApplyCameraCfg() {
   sensor->set_wpc(sensor, wpc);                       // white pixel correction 0 = disable , 1 = enable
   sensor->set_raw_gma(sensor, raw_gama);              // raw gama correction 0 = disable , 1 = enable
   sensor->set_lenc(sensor, lensc);                    // lens correction 0 = disable , 1 = enable
-  sensor->set_hmirror(sensor, hmirror);               // horizontal mirror 0 = disable , 1 = enable
-  sensor->set_vflip(sensor, vflip);                   // vertical flip 0 = disable , 1 = enable
+  /* "Image rotation 180 deg" is done in the sensor (mirror + flip both toggled)
+     rather than with an EXIF tag, so the live stream and the AVI timelapse -
+     whose players ignore EXIF - are the right way up too. The user's own
+     mirror/flip switches still apply on top (XOR). */
+  const bool rot180 = SensorRotates180();
+  sensor->set_hmirror(sensor, hmirror ^ rot180);      // horizontal mirror 0 = disable , 1 = enable
+  sensor->set_vflip(sensor, vflip ^ rot180);          // vertical flip 0 = disable , 1 = enable
   sensor->set_dcw(sensor, 1);                         // 0 = disable , 1 = enable
   sensor->set_colorbar(sensor, 0);                    // external collor lines, 0 = disable , 1 = enable
 }
@@ -576,7 +581,7 @@ void Camera::ApplySoftwareZoom() {
      into the frame the crop already operates on. At zoom 1.0x there is no
      travel so it stays centred regardless. */
   int sx, sy;
-  switch (imageExifRotation) {
+  switch (GetExifOrientationTag()) {  /* 180 deg done in the sensor -> 1 */
     case 3:  sx = 100 - panPos;  sy = 100 - tiltPos;  break;  /* 180 deg */
     case 6:  sx = tiltPos;       sy = 100 - panPos;   break;  /* 90 deg CW */
     case 8:  sx = 100 - tiltPos; sy = panPos;         break;  /* 270 deg CW */
@@ -954,7 +959,7 @@ void Camera::CapturePhoto() {
         ApplySoftwareZoom();
 
         /* generate exif header */
-        update_exif_from_cfg(imageExifRotation);
+        update_exif_from_cfg(GetExifOrientationTag());
         get_exif_header(FrameBuffer, &PhotoExifData.header, &PhotoExifData.len);
         PhotoExifData.offset = get_jpeg_data_offset(FrameBuffer);
         CameraCaptureSuccess = true;
@@ -1021,9 +1026,9 @@ void Camera::CaptureStream(camera_fb_t* i_buf) {
     bool ExifStatus = false;
 
 #if (true == CAMERA_EXIF_ROTATION_STREAM)
-    if (1 != imageExifRotation) { /* 1 = image rotation 0 degree */
+    if (1 != GetExifOrientationTag()) { /* 1 = image rotation 0 degree */
       /* generate exif header */
-      update_exif_from_cfg(imageExifRotation);
+      update_exif_from_cfg(GetExifOrientationTag());
       get_exif_header(FrameBuffer, &PhotoExifData.header, &PhotoExifData.len);
       PhotoExifData.offset = get_jpeg_data_offset(FrameBuffer);
       if (PhotoExifData.header != NULL) {
@@ -1563,6 +1568,31 @@ void Camera::SetCameraFlashTime(uint16_t i_data) {
 void Camera::SetCameraImageRotation(uint8_t i_data) {
   config->SaveCameraImageExifRotation(i_data);
   imageExifRotation = i_data;
+  ApplyCameraCfg();  /* 180 deg is applied by the sensor (mirror + flip) */
+}
+
+/**
+   @brief True when the saved image rotation is 180 deg and it is done in the
+          sensor (CAMERA_ROTATE_180_IN_SENSOR). 90/270 deg cannot be done by the
+          sensor and stay EXIF-only (photos), so the stream and AVI are sideways.
+   @return bool
+*/
+bool Camera::SensorRotates180() {
+#if (true == CAMERA_ROTATE_180_IN_SENSOR)
+  return (3 == imageExifRotation);  /* EXIF orientation 3 = 180 deg */
+#else
+  return false;
+#endif
+}
+
+/**
+   @brief EXIF orientation tag to write into photos: the saved rotation, except
+          that a 180 deg rotation already done in the sensor is written as 1
+          (normal), so viewers don't turn the photo back over.
+   @return uint8_t - EXIF orientation (1, 3, 6 or 8)
+*/
+uint8_t Camera::GetExifOrientationTag() {
+  return SensorRotates180() ? 1 : imageExifRotation;
 }
 
 /**

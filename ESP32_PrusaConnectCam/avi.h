@@ -6,7 +6,10 @@
    Wraps the camera's JPEG frames into a standard AVI (MJPG) container on the
    SD card, timestamp-named. The header is patched after every frame, so the
    file stays playable even if recording is interrupted (e.g. power loss).
-   No index (idx1) is written - players still play it, just without seeking.
+   The size of every frame is kept in PSRAM and a standard idx1 index is
+   written when the recording ends, so players can seek straight away (VLC no
+   longer asks to build an index). A file cut short by a power loss has no
+   idx1 but still plays, as before.
 
    @bug: no known bug
 */
@@ -30,11 +33,18 @@ private:
   uint16_t width;                ///< frame width
   uint16_t height;               ///< frame height
   uint16_t fps;                  ///< playback frames per second
+  uint32_t *frameSizes;          ///< JPEG size of each frame (PSRAM), for idx1
+  uint32_t frameSizesCap;        ///< entries allocated in frameSizes
+  bool indexOk;                  ///< false if frameSizes could not grow (no idx1 then)
+  uint32_t maxFrameLen;          ///< largest frame, for dwSuggestedBufferSize
   String path;                   ///< current file path
   SemaphoreHandle_t mutex;       ///< guards start/stop vs. frame append
 
   void WriteHeader();            ///< write the 224-byte AVI header (placeholders)
   void PatchHeader();            ///< patch size/count fields to the current state
+  bool RememberFrame(uint32_t);  ///< store one frame size for the index
+  bool WriteIndex();             ///< append idx1 and patch the header to include it
+  void FreeIndex();              ///< release the frame-size table
 
 public:
   AviRecorder();

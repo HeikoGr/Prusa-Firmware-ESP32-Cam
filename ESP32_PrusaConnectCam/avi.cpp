@@ -11,6 +11,7 @@
 #if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
 
 #include "log.h"
+#include <esp_heap_caps.h>
 
 AviRecorder TimelapseAvi;
 
@@ -21,6 +22,14 @@ AviRecorder TimelapseAvi;
 #define OFF_TOTAL_FRAMES  48    ///< avih dwTotalFrames
 #define OFF_STRH_LENGTH   140   ///< strh dwLength (frame count)
 #define OFF_MOVI_SIZE     216   ///< movi LIST size (4 + moviBytes)
+#define OFF_AVIH_FLAGS    44    ///< avih dwFlags (AVIF_HASINDEX once idx1 is written)
+#define OFF_AVIH_SUGBUF   60    ///< avih dwSuggestedBufferSize
+#define OFF_STRH_SUGBUF   144   ///< strh dwSuggestedBufferSize
+
+#define AVIF_HASINDEX     0x00000010  ///< avih flag: file has an idx1 chunk
+#define AVIIF_KEYFRAME    0x00000010  ///< idx1 flag: every MJPEG frame is a key frame
+#define IDX_GROW_FRAMES   1024        ///< frame-size table grows by this many entries (4 KB)
+#define IDX_WRITE_BATCH   32          ///< idx1 entries written per SD write (512 bytes)
 
 /* little-endian helpers into a byte buffer */
 static void put_u32(uint8_t *b, uint32_t v) {
@@ -40,7 +49,107 @@ AviRecorder::AviRecorder() {
   width = 0;
   height = 0;
   fps = 10;
+  frameSizes = NULL;
+  frameSizesCap = 0;
+  indexOk = false;
+  maxFrameLen = 0;
   mutex = xSemaphoreCreateMutex();
+}
+
+/**
+   @brief Store one frame's JPEG size for the idx1 index. The table lives in
+          PSRAM and grows 4 KB at a time (about 1024 frames); at 4 bytes a frame
+          even a 24 h print at one frame every 10 s needs only ~35 KB.
+   @return false if the table could not grow (the recording then simply ends
+           without idx1, as before).
+*/
+bool AviRecorder::RememberFrame(uint32_t i_len) {
+  if (false == indexOk) {
+    return false;
+  }
+  if (frameCount >= frameSizesCap) {
+    uint32_t newCap = frameSizesCap + IDX_GROW_FRAMES;
+    uint32_t *p = (uint32_t *)heap_caps_realloc(frameSizes, newCap * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+    if (p == NULL) {
+      p = (uint32_t *)realloc(frameSizes, newCap * sizeof(uint32_t));  /* no PSRAM: internal RAM */
+    }
+    if (p == NULL) {
+      SystemLog.AddEvent(LogLevel_Warning, F("[AVI] No memory for the frame index - the file will have no idx1 (still plays, seeking may be slow)"));
+      FreeIndex();
+      return false;
+    }
+    frameSizes = p;
+    frameSizesCap = newCap;
+  }
+  frameSizes[frameCount] = i_len;
+  return true;
+}
+
+/**
+   @brief Release the frame-size table.
+*/
+void AviRecorder::FreeIndex() {
+  if (frameSizes != NULL) {
+    free(frameSizes);
+  }
+  frameSizes = NULL;
+  frameSizesCap = 0;
+  indexOk = false;
+}
+
+/**
+   @brief Append a standard idx1 chunk after the movi list, then patch the
+          header so the RIFF size and avih flags include it.
+
+          Each entry is { '00dc', AVIIF_KEYFRAME, offset, size }, with the offset
+          counted from the 'movi' four-character code (first frame = 4), as
+          ffmpeg and VirtualDub write it. The index is written and flushed
+          BEFORE the RIFF size is grown, so a power loss in the middle leaves
+          the same playable (index-less) file as before.
+   @return true if idx1 was written
+*/
+bool AviRecorder::WriteIndex() {
+  if ((false == indexOk) || (frameSizes == NULL) || (frameCount == 0)) {
+    return false;
+  }
+
+  const uint32_t idxBytes = 16UL * frameCount;
+  uint8_t buf[16 * IDX_WRITE_BATCH];
+
+  file.seek(AVI_HEADER_SIZE + moviBytes);
+  put_4cc(buf, "idx1");
+  put_u32(buf + 4, idxBytes);
+  if (file.write(buf, 8) != 8) {
+    return false;
+  }
+
+  uint32_t offset = 4;  /* relative to the 'movi' fourcc */
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < frameCount; i++) {
+    uint8_t *e = buf + 16 * n;
+    put_4cc(e, "00dc");
+    put_u32(e + 4, AVIIF_KEYFRAME);
+    put_u32(e + 8, offset);
+    put_u32(e + 12, frameSizes[i]);
+    offset += 8 + frameSizes[i] + (frameSizes[i] & 1);
+    n++;
+    if ((n == IDX_WRITE_BATCH) || (i == frameCount - 1)) {
+      if (file.write(buf, 16 * n) != 16 * n) {
+        return false;
+      }
+      n = 0;
+    }
+  }
+  file.flush();
+
+  /* now point the header at the index */
+  uint8_t b[4];
+  put_u32(b, AVI_HEADER_SIZE + moviBytes + 8 + idxBytes - 8);  file.seek(OFF_RIFF_SIZE);   file.write(b, 4);
+  put_u32(b, AVIF_HASINDEX);                                    file.seek(OFF_AVIH_FLAGS);  file.write(b, 4);
+  put_u32(b, maxFrameLen + 8);                                  file.seek(OFF_AVIH_SUGBUF); file.write(b, 4);
+  put_u32(b, maxFrameLen + 8);                                  file.seek(OFF_STRH_SUGBUF); file.write(b, 4);
+  file.flush();
+  return true;
 }
 
 /**
@@ -131,6 +240,9 @@ bool AviRecorder::Begin(String i_path, uint16_t i_w, uint16_t i_h, uint16_t i_fp
       fps = (i_fps > 0) ? i_fps : 10;
       frameCount = 0;
       moviBytes = 0;
+      maxFrameLen = 0;
+      FreeIndex();
+      indexOk = true;
       WriteHeader();
       file.flush();
       recording = true;
@@ -171,6 +283,10 @@ bool AviRecorder::AddFrame(const uint8_t *i_jpeg, size_t i_len) {
     }
 
     if ((w1 == 8) && (w2 == i_len)) {
+      RememberFrame((uint32_t)i_len);  /* before frameCount++: stores at [frameCount] */
+      if (i_len > maxFrameLen) {
+        maxFrameLen = (uint32_t)i_len;
+      }
       moviBytes += 8 + i_len + pad;
       frameCount++;
       PatchHeader();
@@ -179,6 +295,7 @@ bool AviRecorder::AddFrame(const uint8_t *i_jpeg, size_t i_len) {
       SystemLog.AddEvent(LogLevel_Error, F("[AVI] Frame write failed - stopping recording"));
       file.close();
       recording = false;
+      FreeIndex();
     }
   }
 
@@ -195,11 +312,13 @@ bool AviRecorder::End() {
 
   if (true == recording) {
     PatchHeader();
+    bool indexed = WriteIndex();
     file.flush();
     file.close();
     recording = false;
+    FreeIndex();
     ret = true;
-    SystemLog.AddEvent(LogLevel_Info, "[AVI] Recording stopped: " + path + " (" + String(frameCount) + " frames)");
+    SystemLog.AddEvent(LogLevel_Info, "[AVI] Recording stopped: " + path + " (" + String(frameCount) + " frames, " + (indexed ? "indexed" : "no index") + ")");
   }
 
   xSemaphoreGive(mutex);
