@@ -15,6 +15,13 @@
 > Board: `XIAO_ESP32S3`, PSRAM `OPI`, Flash `8MB`, Partition `default_8MB`.
 > Pre-built binaries are **not** committed (they would embed WiFi credentials).
 >
+> **SD card:** use a **high-endurance** microSD card (the kind sold for dash cams), formatted
+> FAT32 with the SD Association's [SD Card Formatter](https://www.sdcard.org/downloads/formatter/)
+> rather than Windows. The firmware fixes in the changelog get any card to mount on the XIAO, but
+> ordinary cards still occasionally failed to initialise at boot or needed reformatting after
+> heavy timelapse writing; a high-endurance card ended that. If a card does become corrupt, the
+> System page has a Recover / Reformat SD button.
+>
 > **Credit:** independent fork of [prusa3d/Prusa-Firmware-ESP32-Cam](https://github.com/prusa3d/Prusa-Firmware-ESP32-Cam),
 > licensed **GPL-3.0** (see [LICENSE](LICENSE)). Not affiliated with or endorsed by Prusa Research.
 
