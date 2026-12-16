@@ -1014,6 +1014,48 @@ bool Camera::CopyPhoto(uint8_t **o_buf, size_t *o_len, uint32_t i_timeout) {
 }
 
 /**
+   @brief Copy the photo from CapturePhoto() for sending to Prusa Connect and saving to the SD card. Sending takes several seconds,
+          the stream started or stopped in the meantime overwrites the frame buffer of the camera.
+          During the stream it is the last frame of the stream, without EXIF header
+   @param PhotoCopy_t * - copy of the photo, the caller releases buf with heap_caps_free()
+   @return bool - true = copy created
+*/
+bool Camera::CopyPhotoForUpload(PhotoCopy_t *o_photo) {
+  memset(o_photo, 0, sizeof(PhotoCopy_t));
+  xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+
+  /* CapturePhoto() sets StreamSendingPhoto, when the stream is running. The stream does not change the duplicate until it is cleared */
+  o_photo->stream = StreamSendingPhoto;
+  const camera_fb_t *fb = NULL;
+  size_t jpeg_offset = 0;
+  if (true == StreamSendingPhoto) {
+    fb = FrameBufferDuplicate;
+  } else if ((false == StreamOnOff) && (true == FrameBufferHeld)) {
+    fb = FrameBuffer;
+    /* EXIF header replaces the beginning of the JPEG data (up to offset) */
+    if ((NULL != fb) && (NULL != PhotoExifData.header) && (PhotoExifData.offset <= fb->len)) {
+      o_photo->exif_len = PhotoExifData.len;
+      jpeg_offset = PhotoExifData.offset;
+    }
+  }
+
+  if ((NULL != fb) && (NULL != fb->buf) && (fb->len > 0)) {
+    o_photo->len = o_photo->exif_len + fb->len - jpeg_offset;
+    o_photo->buf = (uint8_t *)heap_caps_malloc(o_photo->len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (NULL != o_photo->buf) {
+      if (o_photo->exif_len > 0) {
+        memcpy(o_photo->buf, PhotoExifData.header, o_photo->exif_len);
+      }
+      memcpy(o_photo->buf + o_photo->exif_len, fb->buf + jpeg_offset, fb->len - jpeg_offset);
+    }
+  }
+
+  StreamSendingPhoto = false;
+  xSemaphoreGive(frameBufferSemaphore);
+  return (NULL != o_photo->buf);
+}
+
+/**
    @brief Copy Photo
    @param String* - pointer to string
    @return none

@@ -27,6 +27,14 @@
 
 class Configuration;
 
+/** @brief own copy of one photo, EXIF header and JPEG data in one buffer */
+struct PhotoCopy_t {
+  uint8_t *buf;     ///< buffer in PSRAM, release with heap_caps_free()
+  size_t len;       ///< length of the EXIF header and JPEG data
+  size_t exif_len;  ///< length of the EXIF header at the beginning of the buffer. 0 = without EXIF header
+  bool stream;      ///< the photo is a frame of the stream
+};
+
 struct PhotoExifData_t {
   const uint8_t *header;
   size_t len;
@@ -123,6 +131,7 @@ public:
   void CopyPhoto(String*, int, int);
   void CopyPhoto(char*, int, int);
   bool CopyPhoto(uint8_t **, size_t *, uint32_t);
+  bool CopyPhotoForUpload(PhotoCopy_t *);
   int GetPhotoSize();
   String GetPhoto();
   camera_fb_t *GetPhotoFb();

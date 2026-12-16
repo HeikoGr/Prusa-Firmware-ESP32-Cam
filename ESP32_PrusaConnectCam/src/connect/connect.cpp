@@ -85,7 +85,7 @@ void PrusaConnect::TakePicture() {
  * @return true - if data was sent successfully
  * @return false - if data was not sent successfully
  */
-bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i_content_type, String i_type, String i_url_path, SendDataToBackendType i_data_type) {
+bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i_content_type, String i_type, String i_url_path, SendDataToBackendType i_data_type, const PhotoCopy_t *i_photo) {
 #if (true == CERT_DIAGNOSTIC)
   /* TEMPORARY: do not send data during certificate diagnostic */
   if (true == CertDiagnosticRunning) {
@@ -145,29 +145,9 @@ bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i
         log->AddEvent(LogLevel_Verbose, F("Sendig photo"));
         unsigned long SendStartTime = millis();
 
-        /* get photo buffer */
-        bool SendWithExif = false;
-        uint8_t *fbBuf = NULL;
-        size_t fbLen = 0;
-        if (camera->GetStreamStatus() == true) {
-          /* get duplicate photo buffer from camera */
-          fbBuf = camera->GetPhotoFbDuplicate()->buf;
-          fbLen = camera->GetPhotoFbDuplicate()->len;
-        } else {
-          /* get original photo buffer from camera */
-          fbBuf = camera->GetPhotoFb()->buf;
-          fbLen = camera->GetPhotoFb()->len;
-        }
-
-        /* sending exif data */
-        if ((camera->GetPhotoExifData()->header != NULL) && (camera->GetStreamStatus() == false)) {
-          SendWithExif = true;
-          sendet_data += client.write(camera->GetPhotoExifData()->header, camera->GetPhotoExifData()->len);
-          fbBuf += camera->GetPhotoExifData()->offset;
-          fbLen -= camera->GetPhotoExifData()->offset;
-        } else {
-          SendWithExif = false;
-        }
+        /* own copy of the photo incl. the EXIF header, the stream can start or stop during sending */
+        const uint8_t *fbBuf = i_photo->buf;
+        const size_t fbLen = i_photo->len;
 
         /* sending photo. <= also sends the last fragment, when the photo size is a multiple of PHOTO_FRAGMENT_SIZE */
         for (size_t i = 0; i < fbLen; i += PHOTO_FRAGMENT_SIZE) {
@@ -191,7 +171,7 @@ bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i
         client.println("\r\n");
 
         /* log message */
-        if (SendWithExif) {
+        if (i_photo->exif_len > 0) {
           SystemLog.AddEvent(LogLevel_Verbose, F("Photo with EXIF data sent"));
         } else {
           SystemLog.AddEvent(LogLevel_Warning, F("Photo without EXIF data sent"));
@@ -276,29 +256,13 @@ bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i
 /**
  * @brief Send photo to prusa connect backend
  *
- * @param none
+ * @param const PhotoCopy_t * - copy of the photo
  * @return none
  */
-void PrusaConnect::SendPhotoToBackend() {
+void PrusaConnect::SendPhotoToBackend(const PhotoCopy_t *i_photo) {
   log->AddEvent(LogLevel_Info, F("Start sending photo to prusaconnect"));
   camera->SetPhotoSending(true);
-  String Photo = "";
-  size_t total_len = 0;
-
-  if ((camera->GetPhotoExifData()->header != NULL) && (camera->GetStreamStatus() == false)) {
-    total_len = camera->GetPhotoExifData()->len + camera->GetPhotoFb()->len - camera->GetPhotoExifData()->offset;
-  } else if (camera->GetStreamStatus() == false) {
-    total_len = camera->GetPhotoFb()->len;
-  } else {
-    /* check duplicate photo buffer from stream */
-    if ((camera->GetPhotoFbDuplicate() == NULL) || (camera->GetPhotoFbDuplicate()->buf == NULL)) {
-      log->AddEvent(LogLevel_Error, F("Photo from stream is not available. Stop sending to backend!"));
-      camera->SetPhotoSending(false);
-      return;
-    }
-    total_len = camera->GetPhotoFbDuplicate()->len;
-  }
-  SendDataToBackend(&Photo, total_len, F("image/jpg"), F("Photo"), HOST_URL_CAM_PATH, SendPhoto);
+  SendDataToBackend(NULL, i_photo->len, F("image/jpg"), F("Photo"), HOST_URL_CAM_PATH, SendPhoto, i_photo);
   camera->SetPhotoSending(false);
 }
 
@@ -360,29 +324,30 @@ void PrusaConnect::TakePictureAndSendToBackend() {
   camera->CapturePhoto();
 
   /* check if photo was captured */
-  if (camera->GetCameraCaptureSuccess() == true) {
+  PhotoCopy_t photo = { NULL, 0, 0, false };
+  if (camera->GetCameraCaptureSuccess() == false) {
+    log->AddEvent(LogLevel_Error, F("Error capturing photo. Stop sending to backend!"));
 
+  } else if (camera->CopyPhotoForUpload(&photo) == false) {
+    log->AddEvent(LogLevel_Error, F("Photo is not available. Stop sending to backend!"));
+
+  } else {
     /* send photo to backend */
     if (true == upload) {
-      SendPhotoToBackend();
+      SendPhotoToBackend(&photo);
     } else {
       log->AddEvent(LogLevel_Info, F("Photo upload is disabled remotely"));
     }
 
     /* save photo to SD card */
-    if (false == camera->GetStreamStatus()) {
-      SavePhotoToSdCard();
+    if (false == photo.stream) {
+      SavePhotoToSdCard(&photo);
     }
+  }
 
-  } else {
-    log->AddEvent(LogLevel_Error, F("Error capturing photo. Stop sending to backend!"));
-  }
-  
-  /* return frame buffer */
-  if (camera->GetStreamStatus() == true) {
-    /* set stream flag for sending photo to false */
-    camera->StreamSetSendingPhoto(false);
-  }
+  heap_caps_free(photo.buf);
+  /* the stream can update the frame for the next photo */
+  camera->StreamSetSendingPhoto(false);
 }
 
 /**
@@ -558,10 +523,10 @@ void PrusaConnect::SetSnapshotUploadEnable(bool i_data) {
 
 /**
    @brief Function for saving photo to SD card
-   @param none
+   @param const PhotoCopy_t * - copy of the photo
    @return none
 */
-void PrusaConnect::SavePhotoToSdCard() {
+void PrusaConnect::SavePhotoToSdCard(const PhotoCopy_t *i_photo) {
 #if (ENABLE_SD_CARD == true)
   /* check if time laps photo save is enabled */
   if (EnableTimelapsPhotoSave == true) {
@@ -605,15 +570,15 @@ void PrusaConnect::SavePhotoToSdCard() {
     log->AddEvent(LogLevel_Verbose, F("Saving file: "), FileName);
 
     /* save photo to SD card */
-    if (camera->GetPhotoExifData()->header != NULL) {
-      if (log->WritePicture(FileName, camera->GetPhotoFb()->buf + camera->GetPhotoExifData()->offset, camera->GetPhotoFb()->len - camera->GetPhotoExifData()->offset, camera->GetPhotoExifData()->header, camera->GetPhotoExifData()->len) == true) {
+    if (i_photo->exif_len > 0) {
+      if (log->WritePicture(FileName, i_photo->buf + i_photo->exif_len, i_photo->len - i_photo->exif_len, i_photo->buf, i_photo->exif_len) == true) {
         log->AddEvent(LogLevel_Info, F("Photo saved to SD card. EXIF"));
       } else {
         log->AddEvent(LogLevel_Error, F("Error saving photo to SD card. EXIF"));
       }
 
     } else {
-      if (log->WritePicture(FileName, camera->GetPhotoFb()->buf, camera->GetPhotoFb()->len) == true) {
+      if (log->WritePicture(FileName, i_photo->buf, i_photo->len) == true) {
         log->AddEvent(LogLevel_Info, F("Photo saved to SD card"));
       } else {
         log->AddEvent(LogLevel_Error, F("Error saving photo to SD card"));

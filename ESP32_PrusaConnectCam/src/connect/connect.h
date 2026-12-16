@@ -29,6 +29,7 @@
 class WiFiMngt;
 class Configuration;
 class Camera;
+struct PhotoCopy_t;
 
 class PrusaConnect {
 private:
@@ -52,7 +53,7 @@ private:
   Camera *camera;                                 ///< pointer to camera object
   WiFiMngt *wifi;                                 ///< pointer to wifi object
 
-  bool SendDataToBackend(String *, int, String, String, String, SendDataToBackendType);
+  bool SendDataToBackend(String *, int, String, String, String, SendDataToBackendType, const PhotoCopy_t * = NULL);
 
 public:
   PrusaConnect(Configuration*, Logs*, Camera*, WiFiMngt*);
@@ -62,7 +63,7 @@ public:
   void LoadCfgFromEeprom();
 
   void TakePicture();
-  void SendPhotoToBackend();
+  void SendPhotoToBackend(const PhotoCopy_t *);
   void SendInfoToBackend();
   void TakePictureAndSendToBackend();
   String ProcessHttpResponseCode(int);
@@ -76,7 +77,7 @@ public:
   void SetTimeLapsPhotoSaveStatus(bool);
   void SetSnapshotUploadEnable(bool);
 
-  void SavePhotoToSdCard();
+  void SavePhotoToSdCard(const PhotoCopy_t *);
 #if (true == CERT_DIAGNOSTIC)
   void CertificateDiagnostic();
 #endif
