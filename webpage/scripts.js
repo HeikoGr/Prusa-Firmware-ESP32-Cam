@@ -421,4 +421,28 @@ document.addEventListener('input', (event) => {
 	}
 });
 
+/* ---------- photo: a new one is shown without reloading the page ---------- */
+
+let photoId = 0;   /* photo on the page, 0 = none */
+
+async function pollPhoto() {
+	if (!document.hidden && !updating) {
+		try {
+			const status = JSON.parse(await getText('status', 5000));
+			if (status.photo_id && status.photo_id != photoId) {
+				photoId = status.photo_id;
+				byId('photo').src = 'saved-photo.jpg?id=' + photoId;
+				byId('photo_time').textContent = new Date(Date.now() - status.photo_age).toLocaleTimeString();
+			}
+		} catch (error) {
+			console.log('status: timeout or error');
+		}
+	}
+	setTimeout(pollPhoto, 2000);
+}
+
+/* the photo is not available during the capture, try it again */
+byId('photo').addEventListener('error', () => { photoId = 0; });
+
 loadPage(document.querySelector('#links a'));
+pollPhoto();

@@ -57,6 +57,8 @@ Camera::Camera(Configuration* i_conf, Logs* i_log, int8_t i_FlashPin) {
   ReinitRequest = false;
   CaptureRequest = false;
   CameraCaptureFailedCounter = 0;
+  PhotoId = 0;
+  PhotoMillis = 0;
 }
 
 /**
@@ -630,7 +632,10 @@ void Camera::CapturePhoto() {
         get_exif_header(FrameBuffer, &PhotoExifData.header, &PhotoExifData.len);
         PhotoExifData.offset = get_jpeg_data_offset(FrameBuffer);
         CameraCaptureSuccess = true;
-        
+        /* random start, so that an open web page also notices the first photo after a restart */
+        PhotoId = (0 == PhotoId) ? (esp_random() >> 8) + 1 : PhotoId + 1;
+        PhotoMillis = millis();
+
         if (PhotoExifData.header != NULL) {
           log->AddEvent(LogLevel_Info, F("Exif header OK! Len: "), String(PhotoExifData.len));
         } else {
@@ -868,6 +873,24 @@ bool Camera::GetStreamStatus() {
 
 bool Camera::GetCameraCaptureSuccess() {
   return CameraCaptureSuccess;
+}
+
+/**
+   @brief Get ID of the last photo, changes with every captured photo
+   @param none
+   @return uint32_t - ID, 0 = no photo
+*/
+uint32_t Camera::GetPhotoId() {
+  return PhotoId;
+}
+
+/**
+   @brief Get age of the last photo. Does not need the NTP time
+   @param none
+   @return uint32_t - age [ms]
+*/
+uint32_t Camera::GetPhotoAge() {
+  return millis() - PhotoMillis;
 }
 
 /**

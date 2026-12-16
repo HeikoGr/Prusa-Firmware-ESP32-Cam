@@ -62,6 +62,8 @@ private:
   uint8_t imageExifRotation; ///< image rotation. 0 degree: value 1, 90 degree: value 6, 180 degree: value 3, 270 degree: value 8
 
   bool CameraCaptureSuccess; ///< camera capture success
+  uint32_t PhotoId;          ///< ID of the last photo, changes with every captured photo. 0 = no photo
+  uint32_t PhotoMillis;      ///< time of the last photo [ms]
   bool PhotoSending;         ///< photo sending
   bool ReinitRequest;        ///< reinit of the camera module requested (frame size, photo quality), done by the photo task
   bool CaptureRequest;       ///< photo requested from the web (Refresh Snapshot), captured by the photo task
@@ -110,6 +112,8 @@ public:
   void SetStreamStatus(bool);
   bool GetStreamStatus();
   bool GetCameraCaptureSuccess();
+  uint32_t GetPhotoId();
+  uint32_t GetPhotoAge();
 
   void StreamSetFrameSize(uint16_t);
   void StreamSetFrameFps(float);

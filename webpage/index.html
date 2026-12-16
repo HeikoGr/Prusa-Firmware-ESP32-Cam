@@ -18,11 +18,12 @@
 	<hr>
 	<div class="layout">
 		<aside class="side">
-			<img src="saved-photo.jpg" id="photo" data-act="zoom"/>
+			<img id="photo" data-act="zoom"/>
+			<p class="p1">Photo taken: <b><span id="photo_time">-</span></b></p>
 			<p class="p1">Trigger interval: <b><span id="refreshInterval" data-bind="refreshInterval"></span>s</b></p>
 			<p class="p1 upload-off" data-bind="snapshotUploadStatus"></p>
 			<div class="shot-actions">
-				<button class="btn" data-act="run" data-url="/action_capture" data-reload="1500">Refresh Snapshot</button>
+				<button class="btn" data-act="run" data-url="/action_capture">Refresh Snapshot</button>
 				<button class="btn" data-act="run" data-url="/action_send" data-msg="Sending snapshot...">Send snapshot</button>
 				<button class="btn" data-act="open" data-url="saved-photo.jpg">Download snapshot</button>
 				<button class="btn" data-act="open" data-url="stream.mjpg">Start stream</button>

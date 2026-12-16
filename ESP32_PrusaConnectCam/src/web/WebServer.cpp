@@ -88,6 +88,17 @@ void Server_InitWebServer() {
    @return none
 */
 void Server_InitWebServer_JsonData() {
+  /* route for the state of the photo. The web page reads it every 2 s, therefore small and without the log */
+  server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Server_CheckBasicAuth(request) == false)
+      return;
+
+    String json = "{\"photo_id\":" + String(SystemCamera.GetPhotoId()) + ",\"photo_age\":" + String(SystemCamera.GetPhotoAge()) + "}";
+    AsyncWebServerResponse* response = request->beginResponse(200, F("application/json"), json);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+
   /* route for json with cfg parameters */
   server.on("/json_input", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: get json_input"));
