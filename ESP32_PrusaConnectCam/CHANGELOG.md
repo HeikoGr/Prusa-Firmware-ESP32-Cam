@@ -17,6 +17,36 @@ Version format: `1.1.2-xiao-ov5640.N`, where `1.1.2` is the upstream base and
 
 ---
 
+## 1.1.2-xiao-ov5640.46 — 2026-12-16
+
+### Changed — WiFi setup through the service AP instead of built-in credentials
+- `WIFI_FORCE_STA_CREDENTIALS` is now false and `FACTORY_CFG_ENABLE_SERVICE_AP`
+  is 1. A new or erased board opens the AP `ESP32_camera` (password `12345678`);
+  set the WiFi at http://192.168.0.1. Binaries no longer contain credentials.
+- WiFi changes made in the web UI now survive a reboot (the forced credentials
+  used to overwrite them).
+- Updating a configured camera keeps its saved WiFi and its saved "service AP
+  off" setting. The AP can be switched on in the web UI.
+
+## 1.1.2-xiao-ov5640.45 — 2026-12-16
+
+### Added — one firmware for OV2640, OV3660 and OV5640
+- The sensor is detected at boot and everything that assumed an OV5640 now
+  follows it. No build option is needed to change camera modules.
+- Autofocus firmware is uploaded to an OV5640 only. Before, it was written to any
+  sensor, followed by a 5 s wait and "[AF] Firmware load timeout".
+- Brightness/contrast/saturation: the direct register writes (0x558x) are used on
+  OV5640 and OV3660, which share that layout. On the OV2640 they hit unrelated
+  registers, so it now gets the driver's own -2..2 steps.
+- "Lock exposure to current" reads the OV2640's own exposure/gain registers.
+- Resolution is limited to what the sensor supports (OV2640 1600x1200, OV3660
+  2048x1536) and the web UI offers only those. The saved value is kept, so
+  refitting an OV5640 restores its resolution.
+- EXIF camera model is the detected sensor instead of always "OV5640".
+
+### Fixed — staircase log output on serial terminals
+- Log lines on the serial console now end in CR+LF. SD card log unchanged.
+
 ## 1.1.2-xiao-ov5640.44 — 2026-12-13
 
 ### Fixed — timelapse AVI had no index (VLC asked to build one before seeking)

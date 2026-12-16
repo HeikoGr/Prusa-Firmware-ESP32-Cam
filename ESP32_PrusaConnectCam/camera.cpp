@@ -87,7 +87,8 @@ void Camera::Init() {
 
 /**
    @brief Init OV5640 autofocus. Uploads the AF firmware to the sensor MCU
-          when an OV5640 is detected. Safe no-op for other sensors.
+          when an OV5640 is detected. Other sensors (OV2640, OV3660, ...) have
+          no AF MCU and are skipped.
    @param none
    @return none
 */
@@ -95,7 +96,7 @@ void Camera::InitAutofocus() {
 #if (defined(ENABLE_OV5640_AUTOFOCUS) && (true == ENABLE_OV5640_AUTOFOCUS))
   if (sensor != NULL) {
     log->AddEvent(LogLevel_Info, F("Init autofocus, sensor PID: 0x"), String(sensor->id.PID, HEX));
-    OV5640_LoadAfFirmware(sensor);  // internally checks driver AF support
+    OV5640_LoadAfFirmware(sensor);  // internally checks the sensor PID
   }
 #endif
 }
@@ -132,7 +133,7 @@ void Camera::InitCameraModule() {
   CameraConfig.pin_pwdn = PWDN_GPIO_NUM;
   CameraConfig.pin_reset = RESET_GPIO_NUM;
 #if (defined(ENABLE_OV5640_AUTOFOCUS) && (true == ENABLE_OV5640_AUTOFOCUS))
-  CameraConfig.xclk_freq_hz = 16000000;       // 16 MHz - recommended for OV5640
+  CameraConfig.xclk_freq_hz = 16000000;       // 16 MHz - recommended for OV5640, also fine for OV2640/OV3660
 #else
   CameraConfig.xclk_freq_hz = 15000000;       // or 3000000; 16500000; 20000000
 #endif
@@ -176,6 +177,67 @@ void Camera::InitCameraModule() {
     log->AddEvent(LogLevel_Warning, F("Reset ESP32-cam!"));
     ESP.restart();
   } 
+
+  LimitFrameSizeToSensor();
+}
+
+/**
+   @brief Highest resolution index (see TransformFrameSizeDataType) that the
+          detected sensor supports: OV2640 = 6, OV3660 = 8, OV5640 = 9.
+   @param none
+   @return uint8_t - resolution index. 9 (no limit) when the sensor is unknown
+*/
+uint8_t Camera::GetMaxFrameSize() {
+  sensor_t *s = esp_camera_sensor_get();
+  camera_sensor_info_t *info = (s != NULL) ? esp_camera_sensor_get_info(&s->id) : NULL;
+  uint8_t ret = 9;
+  if (info != NULL) {
+    while ((ret > 0) && (TransformFrameSizeDataType(ret) > info->max_size)) {
+      ret--;
+    }
+  }
+  return ret;
+}
+
+/**
+   @brief Name of the detected camera sensor, e.g. "OV3660"
+   @param none
+   @return String - sensor name, empty when unknown
+*/
+String Camera::GetCameraName() {
+  return CameraName;
+}
+
+/**
+   @brief Reduce the configured resolution to what the detected sensor supports.
+          esp_camera_init() already did the same for the sensor itself; this keeps
+          the size used for zoom, AVI and Prusa Connect in step. The saved value
+          is left alone, so refitting the bigger camera restores its resolution.
+   @param none
+   @return none
+*/
+void Camera::LimitFrameSizeToSensor() {
+  uint8_t max = GetMaxFrameSize();
+  if (FrameSize > max) {
+    FrameSize = max;
+    TFrameSize = TransformFrameSizeDataType(max);
+    log->AddEvent(LogLevel_Warning, "Resolution not supported by this camera. Using " + String(GetFrameSizeWidth()) + "x" + String(GetFrameSizeHeight()));
+  }
+  if (zoom > GetMaxZoom()) {
+    zoom = GetMaxZoom();
+  }
+}
+
+/**
+   @brief Whether the sensor has the OV5640 register layout for image tuning
+          (0x558x) and exposure/gain (0x350x). The OV3660 shares it. The OV2640
+          has banked 8-bit registers, where these writes would hit unrelated
+          settings.
+   @param none
+   @return bool
+*/
+bool Camera::HasOv5640StyleRegisters() {
+  return (sensor != NULL) && ((OV5640_PID == sensor->id.PID) || (OV3660_PID == sensor->id.PID));
 }
 
 /**
@@ -243,10 +305,10 @@ framesize_t Camera::TransformFrameSizeDataType(uint8_t i_data) {
       ret = FRAMESIZE_UXGA;
       break;
     case 7:
-      ret = FRAMESIZE_FHD;    /* 1920x1080 - OV5640 */
+      ret = FRAMESIZE_FHD;    /* 1920x1080 - OV3660, OV5640 */
       break;
     case 8:
-      ret = FRAMESIZE_QXGA;   /* 2048x1536 - OV5640 */
+      ret = FRAMESIZE_QXGA;   /* 2048x1536 - OV3660, OV5640 */
       break;
     case 9:
       ret = FRAMESIZE_QSXGA;  /* 2592x1944 - OV5640 */
@@ -346,14 +408,16 @@ void Camera::ApplyCameraCfg() {
   ApplyZoomWindow();
 
   /* Brightness/contrast/saturation: the driver only exposes -2..2 (very coarse).
-     Call it first with a rough mapping so the OV5640 SDE block stays enabled,
-     then overwrite the ISP magnitude registers directly for FINE control. The
+     Call it first with a rough mapping so the SDE block stays enabled, then on
+     OV5640/OV3660 overwrite the ISP magnitude registers directly for FINE
+     control. Other sensors (OV2640) only get the coarse driver steps. The
      sliders now use a wide range (brightness/saturation -64..64, contrast
      -24..24) that maps onto the 0..255 ISP registers. Neutral = 0. */
   sensor->set_brightness(sensor, constrain(brightness / 32, -2, 2));
-  sensor->set_contrast(sensor, constrain(contrast / 16, -2, 2));
+  /* /12 on coarse-only sensors, so the slider ends (+-24) reach the full +-2 */
+  sensor->set_contrast(sensor, constrain(contrast / (HasOv5640StyleRegisters() ? 16 : 12), -2, 2));
   sensor->set_saturation(sensor, constrain(saturation / 32, -2, 2));
-  if (sensor->set_reg != NULL) {
+  if ((true == HasOv5640StyleRegisters()) && (sensor->set_reg != NULL)) {
     int bmag = (brightness < 0) ? -brightness : brightness;
     if (bmag > 255) bmag = 255;
     sensor->set_reg(sensor, 0x5587, 0xFF, bmag);                            // Y brightness magnitude
@@ -666,9 +730,9 @@ void Camera::ApplySoftwareZoom() {
           OV5640's auto-exposure "hunting" (image swinging bright/dark) on a
           fixed scene.
 
-          Reads the live exposure the sensor's AEC has settled on (OV5640
+          Reads the live exposure the sensor's AEC has settled on (OV5640/OV3660
           registers 0x3500..0x3502 = 20-bit, >>4 gives the exposure lines that
-          set_aec_value uses), pins it, and turns OFF auto-exposure and auto-gain
+          set_aec_value uses; the OV2640 has its own registers), pins it, and turns OFF auto-exposure and auto-gain
           so nothing keeps re-metering. White balance is left on auto (it wasn't
           the cause and freezing it across a reboot would need extra state).
           Undo it any time with the "Automatic Exposure Control" / "Automatic
@@ -682,29 +746,59 @@ bool Camera::LockExposureToCurrent() {
     return false;
   }
 
-  /* read the exposure the auto loop has currently settled on */
-  int r0 = sensor->get_reg(sensor, 0x3500, 0xFF);
-  int r1 = sensor->get_reg(sensor, 0x3501, 0xFF);
-  int r2 = sensor->get_reg(sensor, 0x3502, 0xFF);
-  if (r0 < 0 || r1 < 0 || r2 < 0) {
-    log->AddEvent(LogLevel_Warning, F("Exposure lock: exposure register read failed"));
+  int expValue = 0;
+  int agcValue = agc_gain;                     /* keep current if the read fails */
+
+  if (OV2640_PID == sensor->id.PID) {
+    /* OV2640 sensor bank (0x1xx in the driver's get_reg): 16-bit exposure in
+       REG45[5:0] : AEC[7:0] : REG04[1:0], gain in register 0x00 */
+    int hi = sensor->get_reg(sensor, 0x145, 0x3F);
+    int mid = sensor->get_reg(sensor, 0x110, 0xFF);
+    int lo = sensor->get_reg(sensor, 0x104, 0x03);
+    if (hi < 0 || mid < 0 || lo < 0) {
+      log->AddEvent(LogLevel_Warning, F("Exposure lock: exposure register read failed"));
+      return false;
+    }
+    expValue = (hi << 10) | (mid << 2) | lo;
+
+    /* gain = 2^(number of set bits 7..4) * (1 + bits[3:0] / 16). The driver's
+       set_agc_gain index is the real gain minus one (0 = 1x, 1 = 2x, ...) */
+    int g = sensor->get_reg(sensor, 0x100, 0xFF);
+    if (g >= 0) {
+      int gain16 = 16 + (g & 0x0F);
+      for (int b = 4; b < 8; b++) {
+        if (g & (1 << b)) gain16 *= 2;
+      }
+      agcValue = (gain16 + 8) / 16 - 1;
+    }
+
+  } else if (true == HasOv5640StyleRegisters()) {
+    /* read the exposure the auto loop has currently settled on */
+    int r0 = sensor->get_reg(sensor, 0x3500, 0xFF);
+    int r1 = sensor->get_reg(sensor, 0x3501, 0xFF);
+    int r2 = sensor->get_reg(sensor, 0x3502, 0xFF);
+    if (r0 < 0 || r1 < 0 || r2 < 0) {
+      log->AddEvent(LogLevel_Warning, F("Exposure lock: exposure register read failed"));
+      return false;
+    }
+    uint32_t rawExp = ((uint32_t)r0 << 16) | ((uint32_t)r1 << 8) | (uint32_t)r2;
+    expValue = (int)(rawExp >> 4);              /* -> set_aec_value domain */
+
+    /* read the gain it settled on (0x350A[1:0]:0x350B = 10-bit, real gain = reg/16) */
+    int g0 = sensor->get_reg(sensor, 0x350A, 0xFF);
+    int g1 = sensor->get_reg(sensor, 0x350B, 0xFF);
+    if (g0 >= 0 && g1 >= 0) {
+      int gainReg = (((g0 & 0x03) << 8) | (g1 & 0xFF));
+      agcValue = (gainReg / 16);                 /* approx real-gain multiplier */
+    }
+  } else {
+    log->AddEvent(LogLevel_Warning, F("Exposure lock not supported by this sensor"));
     return false;
   }
-  uint32_t rawExp = ((uint32_t)r0 << 16) | ((uint32_t)r1 << 8) | (uint32_t)r2;
-  int expValue = (int)(rawExp >> 4);          /* -> set_aec_value domain */
-  if (expValue < 1) expValue = 1;
-  if (expValue > 1200) expValue = 1200;       /* clamp to the config/UI range */
 
-  /* read the gain it settled on (0x350A[1:0]:0x350B = 10-bit, real gain = reg/16) */
-  int g0 = sensor->get_reg(sensor, 0x350A, 0xFF);
-  int g1 = sensor->get_reg(sensor, 0x350B, 0xFF);
-  int agcValue = agc_gain;                     /* keep current if the read fails */
-  if (g0 >= 0 && g1 >= 0) {
-    int gainReg = (((g0 & 0x03) << 8) | (g1 & 0xFF));
-    agcValue = (gainReg / 16);                 /* approx real-gain multiplier */
-    if (agcValue < 0) agcValue = 0;
-    if (agcValue > 30) agcValue = 30;
-  }
+  /* clamp to the config/UI range */
+  expValue = constrain(expValue, 1, 1200);
+  agcValue = constrain(agcValue, 0, 30);
 
   /* persist the pinned values and turn the auto loops OFF */
   aec_value = expValue;      config->SaveAecValue(expValue);
@@ -877,6 +971,7 @@ void Camera::GetCameraModel() {
 
   CameraType = (camera_pid_t) sensor->id.PID;
   CameraName = info->name;
+  update_exif_camera_model(info->name);
   log->AddEvent(LogLevel_Info, F("Camera type: "), String(CameraType));
   log->AddEvent(LogLevel_Info, F("Camera name: "), String(CameraName));
   log->AddEvent(LogLevel_Info, F("Camera model: "), String(info->model));
@@ -1338,6 +1433,10 @@ void Camera::SetPhotoQuality(uint8_t i_data) {
    @return none
 */
 void Camera::SetFrameSize(uint8_t i_data) {
+  if (i_data > GetMaxFrameSize()) {
+    log->AddEvent(LogLevel_Warning, F("Resolution not supported by this camera: "), String(i_data));
+    i_data = GetMaxFrameSize();
+  }
   config->SaveFrameSize(i_data);
   FrameSize = i_data;
   TFrameSize = TransformFrameSizeDataType(i_data);

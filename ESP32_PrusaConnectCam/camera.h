@@ -89,6 +89,8 @@ private:
 
   void InitCameraModule();
   void InitAutofocus();
+  void LimitFrameSizeToSensor();
+  bool HasOv5640StyleRegisters();
   void ApplySoftwareZoom();
   void LoadPtzFromNvs();
   void SavePtzToNvs();
@@ -138,6 +140,8 @@ public:
   camera_fb_t* GetPhotoFbDuplicate();
   PhotoExifData_t * GetPhotoExifData();
   framesize_t TransformFrameSizeDataType(uint8_t);
+  uint8_t GetMaxFrameSize();
+  String GetCameraName();
   void SetPhotoSending(bool);
   
   void SetFlashStatus(bool);

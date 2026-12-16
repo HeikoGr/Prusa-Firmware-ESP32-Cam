@@ -29,6 +29,7 @@
 #include <time.h>
 #include <sys/time.h>
 
+#include <string.h>
 #include "exif.h"
 #include "exif_defines.h"
 
@@ -328,6 +329,13 @@ bool update_exif_from_cfg(const uint8_t c)
   exif_hdr.tiff_data.ifd0.entries[TAG_IFD0_ORIENTATION_IDX].value = IFD_SET_SHORT(c);
 
   return true;
+}
+
+void update_exif_camera_model(const char *name)
+{
+  if (name != NULL) {
+    strlcpy(exif_hdr.tiff_data.ifd0_data.model, name, sizeof(exif_hdr.tiff_data.ifd0_data.model));
+  }
 }
 
 #ifdef WITH_GNSS

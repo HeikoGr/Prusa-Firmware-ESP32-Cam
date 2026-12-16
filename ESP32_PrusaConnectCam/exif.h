@@ -50,6 +50,13 @@
  */
 bool update_exif_from_cfg(const uint8_t);
 
+/**
+ * Set the camera model in the EXIF header to the detected sensor
+ *
+ * Names longer than CAMERA_MODEL are cut off, the field has a fixed size.
+ */
+void update_exif_camera_model(const char *name);
+
 #ifdef WITH_GNSS
 /**
  * Update GPS data in EXIF header

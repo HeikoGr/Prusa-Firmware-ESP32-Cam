@@ -85,7 +85,7 @@ const char index_html[] PROGMEM = R"rawliteral(
 					<button class="btn" onclick="tlVideo('start')">Start TL video</button>
 					<button class="btn" onclick="tlVideo('stop')">Stop TL video</button><br><br>
 				<button class="btn" onclick="window.open('stream.mjpg')">Start stream</button><br><br>
-					<p class="p1">Autofocus (OV5640): <b><span id="af_status">-</span></b></p><br>
+					<p class="p1">Autofocus (OV5640 only): <b><span id="af_status">-</span></b></p><br>
 					<button class="btn" onclick="afButton('/af_single')">Autofocus</button> <br><br>
 					<button class="btn" onclick="afButton('/af_continuous')">Continuous AF</button> <br><br>
 					<button class="btn" onclick="afButton('/af_pause')">Pause AF</button>
@@ -260,10 +260,10 @@ const char page_config_html[] PROGMEM = R"rawliteral(
 					<option value="4">1024x768</option>
 					<option value="5">1280x1024</option>
 					<option value="6">1600x1200</option>
-					<option value="7">1920x1080 (OV5640)</option>
-					<option value="8">2048x1536 (OV5640)</option>
-					<option value="9">2592x1944 (OV5640)</option>
-				</select> <span class="pc1">pixels</span>
+					<option value="7">1920x1080</option>
+					<option value="8">2048x1536</option>
+					<option value="9">2592x1944</option>
+				</select> <span class="pc1">pixels</span> <span class="pc1" id="camera_name"></span>
 			</td>
 		</tr>
 		<tr><td style="height: 1px;"></td><td style="height: 1px;"></td></tr>
@@ -967,6 +967,13 @@ function get_data(val) {
 				document.getElementById('tokenid').value = obj.token;
 				document.getElementById('refreshid').value = obj.refreshInterval;
 				document.getElementById('photo_qualityid').value = obj.photoquality;
+				/* offer only the resolutions the detected camera supports */
+				$("#framesizeid option").each(function() {
+					var ok = !(parseInt(this.value) > obj.framesize_max);
+					this.disabled = !ok;
+					this.hidden = !ok;
+				});
+				$("#camera_name").text(obj.camera_name ? "(" + obj.camera_name + ")" : "");
 				document.getElementById('framesizeid').value = obj.framesize;
 				document.getElementById('brightnessid').value = obj.brightness;
 				document.getElementById('contrastid').value = obj.contrast;

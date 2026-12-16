@@ -22,15 +22,15 @@
 #define ESP32_S3_WROOM_FREENOVE         false
 
 /* ---------------- AUTOFOCUS CFG  --------------*/
-#define ENABLE_OV5640_AUTOFOCUS     true                    ///< enable OV5640 VCM autofocus support (uploads AF firmware to sensor MCU)
+#define ENABLE_OV5640_AUTOFOCUS     true                    ///< enable OV5640 VCM autofocus support (uploads AF firmware to sensor MCU, skipped on other sensors)
 
 /* ---------------- BASIC MCU CFG  --------------*/
 /* SW_VERSION is the upstream base version obtained from GitHub. Keep it
    unchanged: it is reported to Prusa Connect and used to identify the base
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.2"                 ///< upstream base SW version (from GitHub)
-#define FW_VARIANT                  "XIAO ESP32-S3 + OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.2-xiao-ov5640.44"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
+#define FW_VARIANT_VERSION          "1.1.2-xiao-ov5640.46"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD                    __DATE__ " " __TIME__   ///< build number
 #define CONSOLE_VERBOSE_DEBUG       false                   ///< enable/disable verbose debug log level for console
 #define DEVICE_HOSTNAME             "Prusa-ESP32cam"        ///< device hostname
@@ -134,16 +134,17 @@
 #define WIFI_STA_WDG_TIMEOUT        30000                   ///< STA watchdog timeout [ms]
 #define WIFI_DISABLE_UNENCRYPTED_STA_PASS_CHECK false       ///< enable/disable WEP/WPA/WPA2/... encryption for STA mode . for the wifi network without encryption set to false
 
-/* --------- FORCED STA CREDENTIALS (no AP boot) ---------
-   When enabled, the module always boots straight into WiFi client (STA)
+/* --------- FORCED STA CREDENTIALS (optional) ---------
+   Off by default: WiFi is set up through the service AP and stored in EEPROM,
+   so the binary holds no credentials. When enabled, the module always boots straight into WiFi client (STA)
    mode and connects to the network below using DHCP - it never starts the
    configuration Access Point. The credentials are written to EEPROM on the
    first boot (or whenever they differ), so the STA gating logic that reads
    EEPROM stays consistent. Set WIFI_FORCE_STA_CREDENTIALS to false to
    restore the normal AP-based provisioning behaviour. */
-#define WIFI_FORCE_STA_CREDENTIALS  true                    ///< force STA connection to the network below, disable service AP
-#define WIFI_FORCE_STA_SSID         F("YOUR_WIFI_SSID")     ///< <-- SET YOUR WiFi SSID before building
-#define WIFI_FORCE_STA_PASS         F("YOUR_WIFI_PASSWORD") ///< <-- SET YOUR WiFi password before building
+#define WIFI_FORCE_STA_CREDENTIALS  false                   ///< force STA connection to the network below, disable service AP
+#define WIFI_FORCE_STA_SSID         F("YOUR_WIFI_SSID")     ///< WiFi SSID, only used when WIFI_FORCE_STA_CREDENTIALS is true
+#define WIFI_FORCE_STA_PASS         F("YOUR_WIFI_PASSWORD") ///< WiFi password, only used when WIFI_FORCE_STA_CREDENTIALS is true
 
 /* ----------------- NTP CFG --------------------*/
 #define NTP_SERVER_1                "pool.ntp.org"          ///< NTP server
@@ -153,7 +154,7 @@
 
 /* ------------------ EXIF CFG ------------------*/
 #define CAMERA_MAKE                 "OmniVision"            ///< Camera make string
-#define CAMERA_MODEL                "OV5640"                ///< Camera model string
+#define CAMERA_MODEL                "OV5640"                ///< Camera model string in EXIF until the sensor is detected
 #define CAMERA_SOFTWARE             "Prusa ESP32-cam"       ///< Camera software string
 #define CAMERA_EXIF_ROTATION_STREAM false                   ///< enable camera exif rotation for stream
 #define CAMERA_ROTATE_180_IN_SENSOR true                    ///< do "Image rotation 180 deg" with sensor mirror+flip (stream + AVI right way up), not EXIF
@@ -213,7 +214,7 @@
 #define FACTORY_CFG_GAIN_CTRL                 1                 ///< enable automatic gain
 #define FACTORY_CFG_AGC_GAIN                  0                 ///< automatic gain controll gain
 #define FACTORY_CFG_HOSTNAME                  F("connect.prusa3d.com")  ///< hostname for Prusa Connect
-#define FACTORY_CFG_ENABLE_SERVICE_AP         0                 ///< enable service AP mode (0 = boot straight to STA/DHCP, see WIFI_FORCE_STA_CREDENTIALS)
+#define FACTORY_CFG_ENABLE_SERVICE_AP         1                 ///< enable service AP mode (0 = boot straight to STA/DHCP)
 #define FACTORY_CFG_NETWORK_IP_METHOD         0                 ///< 0 - DHCP, 1 - Static IP
 #define FACTORY_CFG_NETWORK_STATIC_IP         F("255.255.255.255") ///< Static IP address
 #define FACTORY_CFG_NETWORK_STATIC_MASK       F("255.255.255.255") ///< Static Mask

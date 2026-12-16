@@ -10,6 +10,15 @@
 */
 #include "log.h"
 
+/* Serial terminals need CR+LF to return to the start of the line. The buffers
+   and the log file on the SD card keep plain LF. */
+static void PrintToConsole(const String &msg) {
+  String out = msg;
+  out.replace("\r\n", "\n");
+  out.replace("\n", "\r\n");
+  Serial.print(out);
+}
+
 Logs SystemLog(LOGS_FILE_PATH, LOGS_FILE_NAME, LOGS_FILE_MAX_SIZE);
 
 /**
@@ -204,7 +213,7 @@ void Logs::AddEvent(LogLevel_enum level, String msg, bool newLine, bool date) {
     }
 
     /* print log message to console */
-    Serial.print(LogMsg);
+    PrintToConsole(LogMsg);
 
     /* capture to boot / error buffers */
     CaptureBuffers(LogMsg, level);
@@ -259,7 +268,7 @@ void Logs::AddEvent(LogLevel_enum level, const __FlashStringHelper *msg, String 
     }
 
     /* print log message to console */
-    Serial.print(LogMsg);
+    PrintToConsole(LogMsg);
 
     /* capture to boot / error buffers */
     CaptureBuffers(LogMsg, level);

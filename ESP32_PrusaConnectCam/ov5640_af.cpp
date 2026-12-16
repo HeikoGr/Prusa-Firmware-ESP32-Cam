@@ -376,6 +376,13 @@ bool OV5640_LoadAfFirmware(sensor_t *sensor) {
     return false;
   }
 
+  /* Only the OV5640 has an AF MCU. On any other sensor the upload would write
+     ~4 KB into unrelated registers and then wait 5 s for an answer. */
+  if (OV5640_PID != af_sensor->id.PID) {
+    SystemLog.AddEvent(LogLevel_Info, F("[AF] Sensor has no autofocus - skipped"));
+    return false;
+  }
+
   SystemLog.AddEvent(LogLevel_Info, F("[AF] Loading AF firmware, bytes: "), String(OV5640_AF_FIRMWARE_SIZE));
 
   /* Espressif OV5640 AF firmware download sequence (sensors/ov5640_af.c) */

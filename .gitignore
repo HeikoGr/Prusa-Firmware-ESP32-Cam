@@ -6,3 +6,6 @@ ESP32_PrusaConnectCam/build/
 # OS / editor cruft
 .DS_Store
 Thumbs.db
+
+# Local WiFi credentials
+.credentials

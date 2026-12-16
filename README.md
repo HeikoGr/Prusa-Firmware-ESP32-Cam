@@ -10,10 +10,11 @@
 > PrusaLink auto-timelapse, and more. See **[ESP32_PrusaConnectCam/CHANGELOG.md](ESP32_PrusaConnectCam/CHANGELOG.md)**
 > for the full, dated list of every change (variant version `1.1.2-xiao-ov5640.NN`).
 >
-> **Before building:** set your WiFi SSID/password (and printer IP) in
-> `ESP32_PrusaConnectCam/mcu_cfg.h` — the committed values are placeholders.
+> **WiFi setup:** no credentials are needed in the source. After flashing, connect to the WiFi
+> `ESP32_camera` (password `12345678`) and enter your network at http://192.168.0.1.
+> To build them in instead, see `WIFI_FORCE_STA_CREDENTIALS` in `ESP32_PrusaConnectCam/mcu_cfg.h`.
 > Board: `XIAO_ESP32S3`, PSRAM `OPI`, Flash `8MB`, Partition `default_8MB`.
-> Pre-built binaries are **not** committed (they would embed WiFi credentials).
+> Pre-built binaries are **not** committed (they embed WiFi credentials if that option is used).
 >
 > **SD card:** use a **high-endurance** microSD card (the kind sold for dash cams), formatted
 > FAT32 with the SD Association's [SD Card Formatter](https://www.sdcard.org/downloads/formatter/)
