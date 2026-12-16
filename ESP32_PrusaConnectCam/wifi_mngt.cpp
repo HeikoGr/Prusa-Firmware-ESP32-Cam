@@ -540,6 +540,31 @@ void WiFiMngt::CreateApSsid() {
 }
 
 /**
+ * @brief WiFi modem sleep between the beacons of the AP, when nobody uses the web page. Full power for the live view, the firmware update,
+ *        the service AP and during connecting. Called every TASK_SYSTEM, WiFiStaConnect() also sets the full power
+ * 
+ */
+void WiFiMngt::UpdatePowerSave() {
+#if (true == WIFI_POWER_SAVE)
+  if (WL_CONNECTED != WiFi.status()) {
+    return;
+  }
+
+  /* WebLastRequest is read before millis(), the web server task can change it in the meantime */
+  const uint32_t last_request = WebLastRequest;
+  const bool web_active = ((uint32_t)millis() - last_request) < WIFI_POWER_SAVE_DELAY;
+  const bool full_power = (true == web_active) || (true == cam->GetStreamStatus()) || (true == FirmwareUpdate.Processing) || (WIFI_STA != WiFi.getMode());
+  const wifi_ps_type_t mode = (true == full_power) ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
+
+  wifi_ps_type_t current = WIFI_PS_NONE;
+  if ((ESP_OK == esp_wifi_get_ps(&current)) && (current != mode)) {
+    WiFi.setSleep(mode);
+    log->AddEvent(LogLevel_Verbose, F("WiFi power save: "), String((WIFI_PS_NONE == mode) ? "off" : "on"));
+  }
+#endif
+}
+
+/**
  * @brief WiFi watchdog for check connection to STA
  * 
  */

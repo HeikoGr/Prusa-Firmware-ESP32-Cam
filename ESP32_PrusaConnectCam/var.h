@@ -54,6 +54,7 @@ extern TaskHandle_t Task_WiFiWatchdog;               ///< task handle for wifi w
 extern TaskHandle_t Task_Logger;                     ///< task handle for logger
 //extern TaskHandle_t Task_SdCardFileRemove;           ///< task handle for remove file from sd card  
 
+extern volatile uint32_t WebLastRequest;         ///< time of the last request from the web page [ms]
 extern uint8_t StartRemoveSdCard;
 extern uint32_t SdCardRemoveTime;
 

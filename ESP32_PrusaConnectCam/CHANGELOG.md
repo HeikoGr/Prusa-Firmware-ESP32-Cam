@@ -17,6 +17,28 @@ Version format: `1.1.3-xiao-ov5640.N`, where `1.1.3` is the upstream base and
 
 ---
 
+## 1.1.3-xiao-ov5640.51 — 2026-12-16
+
+### Changed
+- Web interface without jQuery, all web files are stored and sent compressed
+  (30 KB instead of 178 KB).
+- The readable web files are in the folder `webpage`. After a change run
+  `python3 webpage/webpage_h_generator.py`, it writes `WebPage_Data.h`.
+- Wi-Fi sleeps between the beacons of the router when the web page was not used
+  for 30 s, for less heat. Full power during the live view and firmware updates.
+  Switch off with `WIFI_POWER_SAVE` in `mcu_cfg.h`.
+
+### Added
+- Links to Prusa Connect, Printables and the PrusaLink page of the own printer. The
+  printer link uses the IP address from the Timelapse tab and appears when the API
+  key is saved.
+- System tab: free RAM (also the lowest value since the start) and free PSRAM.
+
+### Removed
+- `/action_sderase`: it only set a flag that nothing read.
+- `/web_ota_update` and `/check_web_ota_update`, when the cloud update is disabled.
+  `/web_ota_update` stopped the photo upload until the next restart.
+
 ## 1.1.3-xiao-ov5640.50 — 2026-12-16
 
 ### Added

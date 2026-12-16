@@ -122,6 +122,7 @@ public:
   String TranslateWiFiEncrypion(wifi_auth_mode_t );
   void CreateApSsid();
   void WiFiWatchdog();
+  void UpdatePowerSave();
 
   String GetServiceApSsid();
   String GetStaSsid();

@@ -23,7 +23,6 @@
 #include "micro_sd.h"
 #include "log.h"
 #include "WebPage.h"
-#include "WebPage_Icons.h"
 #include "mcu_cfg.h"
 #include "var.h"
 #include "camera.h"
@@ -31,7 +30,6 @@
 #include "avi.h"
 #include "prusalink.h"
 #include "cfg.h"
-#include "jquery.h"
 #include "system.h"
 #include "connect.h"
 #include "wifi_mngt.h"
@@ -53,7 +51,7 @@ void Server_InitWebServer_Stream();
 void Server_pause();
 void Server_resume();
 
-void Server_handleCacheRequest(AsyncWebServerRequest*, const char*, const char*);
+void Server_handleCacheRequest(AsyncWebServerRequest*, const char*, const WebFile_t&);
 void Server_handleNotFound(AsyncWebServerRequest *);
 char *Server_GetJsonData();
 bool Server_CheckBasicAuth(AsyncWebServerRequest *);

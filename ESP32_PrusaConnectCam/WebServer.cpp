@@ -147,15 +147,6 @@ void Server_InitWebServer() {
     });
   });
 
-  /* route to jquery */
-  server.on("/jquery-3.7.0.min.js", HTTP_GET, [](AsyncWebServerRequest* request) {
-    SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: Get jquery-3.7.0.min.js"));
-    if (Server_CheckBasicAuth(request) == false)
-      return;
-
-    Server_handleCacheRequest(request, "application/javascript", jquery_3_7_0_js);
-  });
-
   Server_InitWebServer_JsonData();
   Server_InitWebServer_WebPages();
   Server_InitWebServer_Icons();
@@ -816,14 +807,6 @@ void Server_InitWebServer_Icons() {
     Server_handleCacheRequest(request, "image/svg+xml", light_icon_off_svg);
   });
 
-  /* route to refresh icon */
-  server.on("/refresh-icon.svg", HTTP_GET, [](AsyncWebServerRequest* request) {
-    SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: Get refresh-icon.svg"));
-    if (Server_CheckBasicAuth(request) == false)
-      return;
-
-    Server_handleCacheRequest(request, "image/svg+xml", refresh_icon_svg);
-  });
 
   /* route to reboot icon */
   server.on("/reboot-icon.svg", HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -1082,16 +1065,6 @@ void Server_InitWebServer_Actions() {
     Server_RestartDelayed();
   });
 
-  /* route for change LED status */
-  server.on("/action_sderase", HTTP_GET, [](AsyncWebServerRequest* request) {
-    SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /action_sderase remove files from SD card"));
-    if (Server_CheckBasicAuth(request) == false)
-      return;
-
-    StartRemoveSdCard = 1;
-
-    request->send(200, F("text/plain"), "Starting remove files from SD card");
-  });
 
 #if (defined(ENABLE_OV5640_AUTOFOCUS) && (true == ENABLE_OV5640_AUTOFOCUS))
   /* OV5640 autofocus: trigger a single focus cycle */
@@ -1754,6 +1727,7 @@ void Server_InitWebServer_Update() {
       }
     });
 
+#if (true == ENABLE_OTA_CLOUD_UPDATE)
   /* route for start web OTA update from server */
   server.on("/web_ota_update", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Info, F("WEB server: /web_ota_update"));
@@ -1782,6 +1756,7 @@ void Server_InitWebServer_Update() {
     System_CheckNewVersion();
     request->send(200, F("text/html"), FirmwareUpdate.CheckNewVersionFwStatus.c_str());
   });
+#endif // ENABLE_OTA_CLOUD_UPDATE
 }
 
 /**
@@ -1822,15 +1797,15 @@ void Server_resume() {
 }
 
 /**
- * @brief Handle cache request. HTML, CSS and scripts.js change with the firmware: the browser checks them every time (no-cache) and gets 304 Not Modified
- *        for the same build (ETag = ELF SHA256), the new page right after the firmware update. Before, the browser used the old page
- *        up to WEB_CACHE_INTERVAL after the update. Other files (jQuery, icons) are in the browser cache for WEB_CACHE_INTERVAL
+ * @brief Send a file of the web page, compressed with gzip. HTML, CSS and scripts.js change with the firmware: the browser checks them every time
+ *        (no-cache) and gets 304 Not Modified for the same build (ETag = ELF SHA256), the new page right after the firmware update.
+ *        The icons are in the browser cache for WEB_CACHE_INTERVAL
  * 
  * @param AsyncWebServerRequest* - http request
  * @param const char* - content type
- * @param const char* - data
+ * @param const WebFile_t& - file from WebPage_Data.h. The response reads it directly from the flash
  */
-void Server_handleCacheRequest(AsyncWebServerRequest* request, const char* contentType, const char* data) {
+void Server_handleCacheRequest(AsyncWebServerRequest* request, const char* contentType, const WebFile_t& file) {
   bool revalidate = ((0 == strcmp(contentType, "text/html")) || (0 == strcmp(contentType, "text/css")) || (0 == strcmp(contentType, "text/javascript")));
   String etag = "\"" + String(esp_app_get_elf_sha256_str()) + "\"";
 
@@ -1843,19 +1818,8 @@ void Server_handleCacheRequest(AsyncWebServerRequest* request, const char* conte
     return;
   }
 
-  /*
-  AsyncWebServerResponse* response = request->beginResponse(200, contentType, data);
-  response->addHeader("Cache-Control", "public, max-age=" + String(WEB_CACHE_INTERVAL));
-  request->send(response); 
-  */
-
-  AsyncWebServerResponse* response = request->beginChunkedResponse(contentType, [data](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-    const char* dataStart = data + index; // current position in data
-    size_t dataLeft = strlen(data) - index; // how many bytes are left to send
-    size_t chunkSize = dataLeft < maxLen ? dataLeft : maxLen; // how many bytes we can send now
-    memcpy(buffer, dataStart, chunkSize); // copy chunk of data to buffer
-    return chunkSize; // return chunk size
-  });
+  AsyncWebServerResponse* response = request->beginResponse(200, contentType, file.data, file.len);
+  response->addHeader("Content-Encoding", "gzip");
   if (true == revalidate) {
     response->addHeader("Cache-Control", "no-cache");
     response->addHeader("ETag", etag);
@@ -1960,6 +1924,10 @@ char *Server_GetJsonData() {
   doc_json["sd_free_p"] = SystemLog.GetFreeSpacePercent();
   doc_json["sd_used_p"] = SystemLog.GetUsedSpacePercent();
   doc_json["mcu_temp"] = String(McuTemperature.TemperatureCelsius) + " *C";
+  doc_json["ram_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  doc_json["ram_min"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  doc_json["ram_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  doc_json["psram_free"] = ESP.getFreePsram();
   doc_json["sw_build"] = SW_BUILD;
   doc_json["sw_ver"] = SW_VERSION;
   doc_json["sw_variant"] = String(FW_VARIANT) + " (" + String(FW_VARIANT_VERSION) + ")";
@@ -1996,6 +1964,9 @@ char *Server_GetJsonData() {
    @return bool - status
 */
 bool Server_CheckBasicAuth(AsyncWebServerRequest* request) {
+  /* the web page is in use: WiFi without power save */
+  WebLastRequest = millis();
+
   if ((!request->authenticate(WebBasicAuth.UserName.c_str(), WebBasicAuth.Password.c_str())) && (true == WebBasicAuth.EnableAuth)) {
     SystemLog.AddEvent(LogLevel_Verbose, F("Unauthorized! Sending longin request"));
     request->requestAuthentication();
