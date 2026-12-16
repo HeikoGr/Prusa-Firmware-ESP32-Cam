@@ -2,7 +2,7 @@
 
 Custom variant of the **Prusa ESP32 PrusaConnect Camera** firmware.
 
-- **Upstream base:** `SW_VERSION 1.1.2` (from the Prusa3D GitHub repository).
+- **Upstream base:** `SW_VERSION 1.1.3` (from the Prusa3D GitHub repository).
   This value is left unchanged because it is reported to Prusa Connect and
   identifies the base firmware.
 - **Variant identifier:** `FW_VARIANT_VERSION` in `mcu_cfg.h`. Bump the trailing
@@ -12,10 +12,28 @@ Custom variant of the **Prusa ESP32 PrusaConnect Camera** firmware.
 The variant string is shown at boot on the serial console and on the web
 interface (System section, "Variant" row).
 
-Version format: `1.1.2-xiao-ov5640.N`, where `1.1.2` is the upstream base and
+Version format: `1.1.3-xiao-ov5640.N`, where `1.1.3` is the upstream base and
 `N` is the local revision.
 
 ---
+
+## 1.1.3-xiao-ov5640.47 — 2026-12-16
+
+### Changed — upstream base 1.1.2 -> 1.1.3
+- Merged the Prusa release v1.1.3: logging in its own task, camera re-init and
+  photo capture in one task, microSD hotplug, WiFi Enterprise (PEAP), one
+  timelapse folder per day, cached web pages, two more supported boards.
+- Libraries: AsyncTCP 3.5.0, ESPAsyncWebServer 3.12.1, ArduinoJson 7.4.3,
+  DHTNEW 0.5.5.
+- All variant features are kept. The SD page on the System tab now also lists and
+  deletes the files in the per-day timelapse folders.
+
+### Changed — resolution numbering follows upstream
+- 7 = 1280x720, 8 = 1920x1080 (as upstream), 9 = 2048x1536, 10 = 2560x1920.
+  Up to .46 the values were 7 = 1920x1080, 8 = 2048x1536, 9 = 2560x1920.
+- **After updating from .46 or older, check the resolution on the Config page once.**
+  A saved 1920x1080, 2048x1536 or 2560x1920 comes up one step smaller. Other
+  settings are kept.
 
 ## 1.1.2-xiao-ov5640.46 — 2026-12-16
 

@@ -31,6 +31,7 @@ public:
   void Init();
   bool CheckActifeWifiCfgFlag();
   void CheckResetCfg();
+  void SetResetCfgRequest();
 
   void SaveRefreshInterval(uint8_t);
   void SaveToken(String);
@@ -78,6 +79,10 @@ public:
   void SaveExternalTemperatureSensorUnit(uint8_t);
   void SavePrusaLinkIp(String);
   void SavePrusaLinkApiKey(String);
+  void SaveWifiEapEnable(bool);
+  void SaveWifiEapIdentity(String);
+  void SaveWifiEapUsername(String);
+  void SaveWifiEapPassword(String);
 
   uint8_t LoadRefreshInterval();
   String LoadToken();
@@ -124,6 +129,10 @@ public:
   uint8_t LoadExternalTemperatureSensorUnit();
   String LoadPrusaLinkIp();
   String LoadPrusaLinkApiKey();
+  bool LoadWifiEapEnable();
+  String LoadWifiEapIdentity();
+  String LoadWifiEapUsername();
+  String LoadWifiEapPassword();
 
 private:
   Logs *Log;              ///< Pointer to Logs object
