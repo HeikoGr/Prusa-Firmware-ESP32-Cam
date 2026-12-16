@@ -33,7 +33,7 @@ private:
   uint16_t width;                ///< frame width
   uint16_t height;               ///< frame height
   uint16_t fps;                  ///< playback frames per second
-  uint32_t *frameSizes;          ///< JPEG size of each frame (PSRAM), for idx1
+  uint32_t *frameSizes;          ///< JPEG size of each frame (PSRAM), for idx1 and ReadFrame(). Kept after the end of the recording
   uint32_t frameSizesCap;        ///< entries allocated in frameSizes
   bool indexOk;                  ///< false if frameSizes could not grow (no idx1 then)
   uint32_t maxFrameLen;          ///< largest frame, for dwSuggestedBufferSize
@@ -56,6 +56,8 @@ public:
   bool IsRecording();
   uint32_t GetFrameCount();
   String GetPath();
+  uint32_t GetPlayableFrames();  ///< frames ReadFrame() can return, 0 = nothing to show
+  bool ReadFrame(uint32_t i_frame, uint8_t **o_buf, size_t *o_len, uint32_t i_timeout);  ///< one JPEG frame of the running or last recording
 };
 
 extern AviRecorder TimelapseAvi;  ///< global timelapse AVI recorder

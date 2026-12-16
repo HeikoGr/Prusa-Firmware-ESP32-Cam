@@ -177,6 +177,40 @@ void Server_InitWebServer() {
    @return none
 */
 void Server_InitWebServer_JsonData() {
+  /* route for the state of the photo, stream, printer and timelapse. The web page reads it every 2 s, therefore small and without the token */
+  server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Server_CheckBasicAuth(request) == false)
+      return;
+
+    JsonDocument doc_json(&SystemJsonAllocator);
+    doc_json["photo_ready"] = SystemCamera.GetPhotoReady();
+    doc_json["photo_id"] = SystemCamera.GetPhotoId();
+    doc_json["photo_age"] = SystemCamera.GetPhotoAge();
+    doc_json["stream"] = SystemCamera.GetStreamStatus();
+    doc_json["fps"] = serialized(String(SystemCamera.StreamGetFrameAverageFps(), 1));
+    doc_json["interval"] = Connect.GetRefreshInterval();
+    doc_json["upload"] = Connect.GetBackendReceivedStatus();
+    doc_json["save_photos"] = Connect.GetTimeLapsPhotoSaveStatus();
+    doc_json["sd"] = SystemLog.GetCardDetectedStatus();
+    doc_json["af"] = OV5640_AfAvailable();
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+    doc_json["tl_rec"] = TimelapseAvi.IsRecording();
+    doc_json["tl_frames"] = TimelapseAvi.GetFrameCount();
+    doc_json["tl_play"] = TimelapseAvi.GetPlayableFrames();
+    doc_json["tl_name"] = Server_SdBaseName(TimelapseAvi.GetPath().c_str());
+#endif
+#if (defined(ENABLE_PRUSALINK) && (true == ENABLE_PRUSALINK))
+    doc_json["printer"] = PrusaLink_GetState();
+    doc_json["tl_auto"] = PrusaLink_GetAutoTimelapse();
+#endif
+
+    String json;
+    serializeJson(doc_json, json);
+    AsyncWebServerResponse* response = request->beginResponse(200, F("application/json"), json);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+
   /* route for json with cfg parameters */
   server.on("/json_input", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: get json_input"));
@@ -255,7 +289,8 @@ void Server_InitWebServer_WebPages() {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: Get scripts.js"));
     if (Server_CheckBasicAuth(request) == false)
       return;
-    request->send(200, "application/javascript", scripts_js);
+
+    Server_handleCacheRequest(request, "text/javascript", scripts_js);
   });
 
 
@@ -410,7 +445,7 @@ void Server_InitWebServer_WebPages() {
       ".btn{padding:6px 14px;margin:4px 6px 4px 0;cursor:pointer}"
       "#msg{margin-left:8px;color:#0a7}</style></head><body>"
       "<h3>Files on SD card (/timelapse)</h3>"
-      "<p><a href='/'>&larr; Back</a></p>"
+      "<p><a href='/#timelapse'>&larr; Back</a></p>"
       "<p><button class='btn' onclick='downloadSel()'>Download selected</button>"
       "<button class='btn' onclick='deleteSel()'>Delete selected</button>"
       "<button class='btn' onclick='deleteAll()'>Delete ALL</button>"
@@ -590,6 +625,34 @@ void Server_InitWebServer_WebPages() {
   });
 
 #if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+  /* route for one frame (n = 0...) of the running or last timelapse recording. The web page plays it, browsers cannot play MJPEG-AVI.
+     The page adds the name of the recording, a frame never changes: the browser keeps it in the cache */
+  server.on("/tl_frame", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Server_CheckBasicAuth(request) == false)
+      return;
+
+    uint8_t *frame = NULL;
+    size_t frame_len = 0;
+    if ((false == request->hasParam("n"))
+        || (false == TimelapseAvi.ReadFrame(request->getParam("n")->value().toInt(), &frame, &frame_len, WEB_PHOTO_COPY_TIMEOUT))) {
+      request->send(404, F("text/plain"), F("Frame not available"));
+      return;
+    }
+
+    /* the frame is released together with the response */
+    std::shared_ptr<uint8_t> frame_copy(frame, heap_caps_free);
+    AsyncWebServerResponse* response = request->beginResponse("image/jpeg", frame_len, [frame_copy, frame_len](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (index >= frame_len) {
+        return 0;
+      }
+      size_t len = min(maxLen, frame_len - index);
+      memcpy(buffer, frame_copy.get() + index, len);
+      return len;
+    });
+    response->addHeader("Cache-Control", "private, max-age=86400");
+    request->send(response);
+  });
+
   /* route to start/stop/query the timelapse MJPEG-AVI recording */
   server.on("/tl_video", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /tl_video"));
@@ -1149,6 +1212,14 @@ void Server_InitWebServer_Sets() {
     if (request->hasParam("framesize")) {
       SystemLog.AddEvent(LogLevel_Verbose, F("Set framesize"));
       SystemCamera.SetFrameSize(request->getParam("framesize")->value().toInt());
+      response_msg = MSG_SAVE_OK;
+      response = true;
+    }
+
+    /* set resolution of the live view */
+    if (request->hasParam("live_size")) {
+      SystemLog.AddEvent(LogLevel_Verbose, F("Set live_size"));
+      SystemCamera.SetStreamFrameSize(request->getParam("live_size")->value().toInt());
       response_msg = MSG_SAVE_OK;
       response = true;
     }
@@ -1720,6 +1791,14 @@ void Server_InitWebServer_Update() {
 */
 void Server_InitWebServer_Stream() {
   server.on("/stream.mjpg", HTTP_GET, Server_streamJpg);
+
+  /* route to end the stream */
+  server.on("/stream_stop", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Server_CheckBasicAuth(request) == false)
+      return;
+    SystemCamera.SetStreamStopRequest();
+    request->send(200, F("text/plain"), F("Stream stopped"));
+  });
 }
 
 /**
@@ -1743,7 +1822,7 @@ void Server_resume() {
 }
 
 /**
- * @brief Handle cache request. HTML and CSS change with the firmware: the browser checks them every time (no-cache) and gets 304 Not Modified
+ * @brief Handle cache request. HTML, CSS and scripts.js change with the firmware: the browser checks them every time (no-cache) and gets 304 Not Modified
  *        for the same build (ETag = ELF SHA256), the new page right after the firmware update. Before, the browser used the old page
  *        up to WEB_CACHE_INTERVAL after the update. Other files (jQuery, icons) are in the browser cache for WEB_CACHE_INTERVAL
  * 
@@ -1752,7 +1831,7 @@ void Server_resume() {
  * @param const char* - data
  */
 void Server_handleCacheRequest(AsyncWebServerRequest* request, const char* contentType, const char* data) {
-  bool revalidate = ((0 == strcmp(contentType, "text/html")) || (0 == strcmp(contentType, "text/css")));
+  bool revalidate = ((0 == strcmp(contentType, "text/html")) || (0 == strcmp(contentType, "text/css")) || (0 == strcmp(contentType, "text/javascript")));
   String etag = "\"" + String(esp_app_get_elf_sha256_str()) + "\"";
 
   /* the browser has the page from this build */
@@ -1822,6 +1901,8 @@ char *Server_GetJsonData() {
   doc_json["framesize"] = String(SystemCamera.GetFrameSize());
   doc_json["camera_name"] = SystemCamera.GetCameraName();
   doc_json["framesizes"] = SystemCamera.GetFrameSizeSupported();
+  doc_json["live_size"] = SystemCamera.GetStreamFrameSize();
+  doc_json["live_sizes"] = SystemCamera.GetStreamFrameSizeSupported();
   doc_json["cam_full_cfg"] = Server_TranslateBoolToString(SystemCamera.GetFullCfgSupported());
   doc_json["brightness"] = String(SystemCamera.GetBrightness());
   doc_json["contrast"] = String(SystemCamera.GetContrast());
@@ -1966,12 +2047,22 @@ void Server_RestartTimerCallback(void *i_arg) {
    @return void
 */
 void Server_streamJpg(AsyncWebServerRequest* request) {
+  if (Server_CheckBasicAuth(request) == false)
+    return;
+
+  /* the camera has one frame buffer, two streams would block each other */
+  if (true == SystemCamera.GetStreamStatus()) {
+    request->send(503, F("text/plain"), F("Live view is already open in another window"));
+    return;
+  }
+
   AsyncJpegStreamResponse* response = new AsyncJpegStreamResponse(&SystemCamera, &SystemLog);
   if (!response) {
     request->send(501);
     return;
   }
   response->addHeader("Access-Control-Allow-Origin", "*");
+  response->addHeader("Cache-Control", "no-store");
   request->send(response);
 }
 

@@ -230,7 +230,7 @@ bool AviRecorder::Begin(String i_path, uint16_t i_w, uint16_t i_h, uint16_t i_fp
   if (true == recording) {
     SystemLog.AddEvent(LogLevel_Warning, F("[AVI] Already recording"));
   } else {
-    file = SD_MMC.open(i_path.c_str(), FILE_WRITE);
+    file = SD_MMC.open(i_path.c_str(), "w+");  /* read too: ReadFrame() during the recording */
     if (!file) {
       SystemLog.AddEvent(LogLevel_Error, F("[AVI] Failed to create file: "), i_path);
     } else {
@@ -316,7 +316,6 @@ bool AviRecorder::End() {
     file.flush();
     file.close();
     recording = false;
-    FreeIndex();
     ret = true;
     SystemLog.AddEvent(LogLevel_Info, "[AVI] Recording stopped: " + path + " (" + String(frameCount) + " frames, " + (indexed ? "indexed" : "no index") + ")");
   }
@@ -335,6 +334,56 @@ uint32_t AviRecorder::GetFrameCount() {
 
 String AviRecorder::GetPath() {
   return path;
+}
+
+/**
+   @brief Frames that can be shown on the web page. The frame-size table is
+          needed to find them, it is in RAM until the next recording or restart.
+*/
+uint32_t AviRecorder::GetPlayableFrames() {
+  return (true == indexOk) ? frameCount : 0;
+}
+
+/**
+   @brief Read one JPEG frame of the running recording, or of the last one. The
+          running recording is read through the same open file, every write seeks
+          to its own position first.
+   @param i_frame   - frame number from 0
+   @param o_buf     - JPEG in PSRAM, the caller releases it with heap_caps_free()
+   @param o_len     - length of the JPEG
+   @param i_timeout - maximum waiting for the end of a frame write [ms]
+   @return true if the frame was read
+*/
+bool AviRecorder::ReadFrame(uint32_t i_frame, uint8_t **o_buf, size_t *o_len, uint32_t i_timeout) {
+  *o_buf = NULL;
+  *o_len = 0;
+  if (pdTRUE != xSemaphoreTake(mutex, pdMS_TO_TICKS(i_timeout))) {
+    return false;
+  }
+
+  if ((true == indexOk) && (frameSizes != NULL) && (i_frame < frameCount)) {
+    uint32_t offset = AVI_HEADER_SIZE + 8;
+    for (uint32_t i = 0; i < i_frame; i++) {
+      offset += 8 + frameSizes[i] + (frameSizes[i] & 1);
+    }
+
+    const size_t len = frameSizes[i_frame];
+    uint8_t *buf = (uint8_t *)heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    File f = (true == recording) ? file : SD_MMC.open(path.c_str(), FILE_READ);
+    if ((buf != NULL) && f && f.seek(offset) && (f.read(buf, len) == len) && (buf[0] == 0xFF) && (buf[1] == 0xD8)) {
+      *o_buf = buf;
+      *o_len = len;
+    } else {
+      heap_caps_free(buf);
+      SystemLog.AddEvent(LogLevel_Warning, F("[AVI] Failed to read frame: "), String(i_frame));
+    }
+    if (false == recording) {
+      f.close();
+    }
+  }
+
+  xSemaphoreGive(mutex);
+  return (*o_buf != NULL);
 }
 
 #endif // ENABLE_TIMELAPSE_VIDEO

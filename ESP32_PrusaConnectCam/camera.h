@@ -75,12 +75,20 @@ private:
   bool FrameBufferHeld;                     ///< FrameBuffer is taken from the camera driver (esp_camera_fb_get) and not returned yet
   bool MegaCcmSensor;                       ///< sensor MEGA_CCM (PY260, M5Stack Unit CamS3 5MP), detected at the first init of the camera
   uint16_t FrameSizeSupported;              ///< frame sizes supported by the sensor, bit = frame size value from the web (0 - 320x240, ..., 8 - 1920x1080)
-  camera_fb_t *FrameBufferDuplicate;        ///< frame buffer duplicate
-  camera_fb_t *FrameBufferExif;             ///< frame buffer with exif data
   sensor_t* sensor;                         ///< sensor
   String Photo;                             ///< photo in string format
   bool StreamOnOff;                         ///< stream on/off
-  bool StreamSendingPhoto;                  ///< sending photo to Prusa Connect during stream
+  uint8_t StreamFrameSize;                  ///< frame size of the stream, value from the web. STREAM_FRAME_SIZE_PHOTO = same as the photo
+  bool SensorStreamSize;                    ///< sensor is set to the frame size of the stream
+  bool PhotoSettle;                         ///< frame size was changed by the end of the stream, the exposure settles before the next photo
+  uint8_t StreamSkipFrames;                 ///< frames to drop after the change of the frame size
+  bool StreamStopRequest;                   ///< web page asked to end the stream
+  camera_fb_t PhotoFb;                      ///< copy of the photo for the photo task, sending and saving does not depend on FrameBuffer
+  uint8_t *PhotoExifBuf;                    ///< copy of the EXIF header of the photo, PhotoExifData.header points to it
+  size_t PhotoExifBufSize;                  ///< allocated memory for the EXIF header
+  size_t PhotoFbSize;                       ///< allocated memory for the copy
+  uint32_t PhotoId;                         ///< changes with every captured photo, the web page loads the new photo
+  uint32_t PhotoMillis;                     ///< millis() of the last captured photo
   SemaphoreHandle_t frameBufferSemaphore;   ///< semaphore for frame buffer
   float StreamAverageFps;                   ///< stream average fps
   uint16_t StreamAverageSize;               ///< stream average size
@@ -101,6 +109,9 @@ private:
   void LoadPtzFromNvs();
   void SavePtzToNvs();
   void ReturnFrameBufferToDriver();
+  bool KeepPhoto();
+  framesize_t GetSensorFrameSize();
+  bool SetSensorStreamSize(bool);
   void MegaCcmSetup();
 
 public:
@@ -128,9 +139,18 @@ public:
   void ProcessCaptureRequest();
   void GetCameraModel();
   void CapturePhoto();
-  bool CaptureStream(camera_fb_t *);
+  bool CaptureStream(uint8_t **, size_t *, size_t *);
   void CaptureReturnFrameBuffer();
-  void SetStreamStatus(bool);
+  bool StartStream();
+  void StopStream();
+  void SetStreamStopRequest();
+  bool GetStreamStopRequest();
+  void SetStreamFrameSize(uint8_t);
+  uint8_t GetStreamFrameSize();
+  uint16_t GetStreamFrameSizeSupported();
+  bool GetPhotoReady();
+  uint32_t GetPhotoId();
+  uint32_t GetPhotoAge();
   bool GetStreamStatus();
   bool GetCameraCaptureSuccess();
 
@@ -139,7 +159,6 @@ public:
   uint16_t StreamGetFrameAverageSize();
   float StreamGetFrameAverageFps();
   void StreamClearFrameData();
-  void StreamSetSendingPhoto(bool);
   
   void CopyPhoto(camera_fb_t *);
   void CopyPhoto(String*);
@@ -149,7 +168,6 @@ public:
   int GetPhotoSize();
   String GetPhoto();
   camera_fb_t *GetPhotoFb();
-  camera_fb_t* GetPhotoFbDuplicate();
   PhotoExifData_t * GetPhotoExifData();
   framesize_t TransformFrameSizeDataType(uint8_t);
   String GetCameraName();

@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.3"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.3-xiao-ov5640.47"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.3-xiao-ov5640.50"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -42,6 +42,8 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define DEVICE_HOSTNAME             "Prusa-ESP32cam"        ///< device hostname
 #define CAMERA_MAX_FAIL_CAPTURE     5                       ///< maximum count for failed capture
 #define CAMERA_FRAME_SIZE_MAX       10                      ///< highest frame size value from the web. 0 - 8 same as upstream, 9 - 2048x1536, 10 - 2560x1920
+#define STREAM_FRAME_SIZE_PHOTO     255                     ///< frame size of the live view: same as the photo
+#define STREAM_PHOTO_SETTLE_TIME    600                     ///< photo during the live view with another resolution: time for the exposure after the change of the resolution [ms]
 #define CAMERA_INIT_ATTEMPTS        3                       ///< maximum count of the camera init with the same frame size, when the driver fails to set the frame size
 #define CAMERA_INIT_RETRY_DELAY     100                     ///< delay before the next camera init with the same frame size [ms]
 #define TLS_PSRAM_ALLOC_MIN_SIZE    1024                    ///< mbedTLS allocations from this size (TLS buffers, certificates, handshake) are in PSRAM, smaller allocations in internal RAM [B]

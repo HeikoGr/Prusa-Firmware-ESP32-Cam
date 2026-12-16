@@ -300,13 +300,16 @@ The camera offers a web API, allowing several operations to be performed through
 | http://IP/action_reboot   | Reboot MCU                                       |
 | http://IP/get_logs        | Get logs from micro SD card                      |
 | http://IP/saved-photo.jpg | Get last captured photo                          |
+| http://IP/status          | JSON: photo, stream, printer, timelapse          |
+| http://IP/stream_stop     | End the live view                                |
+| http://IP/tl_frame?n=0    | One frame of the running or last timelapse       |
 | http://IP/get_temp        | Get temperature from external sensor             |
 | http://IP/get_hum         | Get humidity from external sensor                |
 
 <a name="stream"></a>
 ## Video stream 
 
-The video stream is available at **http://IP/stream.mjpg**.
+The video stream is available at **http://IP/stream.mjpg**. The web page shows it with **Start live view** in place of the photo. Only one stream can run at a time. Its resolution is set in the **Camera** tab (**Live view resolution**), a smaller one runs smoother. Photos keep the photo resolution; if the two differ, the stream pauses for about a second for each photo.
 
 <a name="man_focus"></a>
 ## Manual camera focus

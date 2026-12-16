@@ -17,6 +17,53 @@ Version format: `1.1.3-xiao-ov5640.N`, where `1.1.3` is the upstream base and
 
 ---
 
+## 1.1.3-xiao-ov5640.50 — 2026-12-16
+
+### Added
+- Camera tab: own resolution for the live view, up to the resolution of the photo.
+  A smaller one runs smoother. The frame rate is shown under the live view.
+
+### Changed
+- Photos for Prusa Connect, the timelapse video and the SD card are taken in the
+  full photo resolution during the live view too. With another live resolution the
+  live view pauses for about a second for each photo.
+- Web interface more compact: photo, buttons and most tabs fit common PC screens
+  without scrolling, also with the bookmarks bar of the browser.
+
+## 1.1.3-xiao-ov5640.49 — 2026-12-16
+
+### Added — watch the timelapse during the recording
+- Timelapse tab: "Show recording so far" plays the frames recorded until now in
+  place of the photo, with pause and a slider. The recording continues. After its
+  end the last recording can be shown until the next one starts or the camera
+  restarts.
+- Long recordings are played with at most 200 frames; the slider reaches every frame.
+- `/tl_frame?n=N`: one JPEG frame of the running or last recording.
+
+## 1.1.3-xiao-ov5640.48 — 2026-12-16
+
+### Changed — web interface
+- The photo stays visible on the left, all settings are in tabs on the right. On
+  phones the page fits the screen (the viewport tag was wrong before).
+- A new photo appears by itself, with the time when it was taken. Changing an
+  image setting, the zoom or the focus takes a new photo right away.
+- The live view runs in place of the photo instead of a new window. One live view
+  at a time; a second window says so.
+- Timelapse, PrusaLink and the SD card files are in their own tab. Autofocus
+  buttons are hidden for cameras without autofocus. Reboot asks first.
+- Network names from the Wi-Fi scan are no longer inserted as HTML.
+
+### Added
+- `/status`: small JSON with the state of photo, stream, printer and timelapse.
+- `/stream_stop`: ends the live view.
+
+### Fixed
+- The timelapse video also gets frames while the live view runs.
+- Changing the resolution during the live view could read released memory.
+- Photos are sent and saved from their own copy, so starting the live view during
+  an upload no longer damages the photo.
+- `/stream.mjpg` now requires the login when web authentication is on.
+
 ## 1.1.3-xiao-ov5640.47 — 2026-12-16
 
 ### Changed — upstream base 1.1.2 -> 1.1.3
