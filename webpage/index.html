@@ -14,11 +14,21 @@
 <body>
 	<nav>
 	<img src="esp32_cam.svg" id=logo alt="Logo image" />
+	<span class="top-links">
+		<a href="https://connect.prusa3d.com" target="_blank" rel="noopener">Prusa Connect</a>
+		<a id="printer_link" target="_blank" rel="noopener noreferrer" title="Web page of the printer in the local network (PrusaLink)" hidden>Printer</a>
+		<a href="https://www.printables.com" target="_blank" rel="noopener">Printables</a>
+	</span>
 	</nav>
 	<hr>
 	<div class="layout">
 		<aside class="side">
 			<img id="photo" data-act="zoom"/>
+			<div id="player" hidden>
+				<button class="btn_save" id="tl_pause" data-act="pause">Pause</button>
+				<input type="range" class="slider" id="tl_pos" min="0" max="0" value="0" aria-label="Frame of the timelapse">
+				<button class="btn_save" data-act="closeplayer">Close</button>
+			</div>
 			<p class="p1"><span id="photo_label">Photo taken:</span> <b id="photo_info">-</b></p>
 			<p class="p1">Trigger interval: <b><span id="refreshInterval" data-bind="refreshInterval"></span>s</b></p>
 			<p class="p1 upload-off" data-bind="snapshotUploadStatus"></p>
@@ -34,6 +44,8 @@
 			<div id="cfg_bar">
 				<div id="links">
 					<li><a href="page_config.html?v=2.5.2">Camera</a></li>
+					<li><a href="page_control.html?v=2.5.2" data-tab="control">Focus &amp; zoom</a></li>
+					<li><a href="page_timelapse.html?v=2.5.2" data-tab="timelapse">Timelapse</a></li>
 					<li><a href="page_wifi.html?v=2.5.2">Wi-Fi</a></li>
 					<li><a href="page_auth.html?v=2.5.2">Authentication</a></li>
 					<li><a href="page_system.html?v=2.5.2">System</a></li>

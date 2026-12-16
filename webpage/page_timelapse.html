@@ -1,0 +1,21 @@
+	<div class="panel">
+		<p class="pc3">Timelapse video</p>
+		<p class="line">Status: <b id="tl_status">-</b></p>
+		<div class="row">
+			<button class="btn_update" id="tl_show" data-act="play" disabled>Show recording so far</button>
+			<button class="btn_update" id="tl_btn" data-act="call" data-url="tl_video?start" data-out="tl_msg" disabled>Start recording</button>
+			<button class="btn_update" data-act="open" data-url="sd_files">Files on the SD card</button>
+		</div>
+		<p class="hint" id="tl_msg"></p>
+		<p class="line" title="Starts the recording when the printer starts to print, and stops it at the end of the print."><label class="switch"><input type="checkbox" id="pl_autoid" data-bind="pl_auto" data-set="pl_auto?" data-onoff><span class="checkbox_slider round"></span></label> Record every print</p>
+		<p class="line" title="Save each photo also to the microSD card, independent of the video."><label class="switch"><input type="checkbox" id="timelapsid" data-bind="timelaps" data-set="set_bool?timelaps_enable="><span class="checkbox_slider round"></span></label> Save images to microSD</p>
+		<p class="hint">The video gets one frame with every photo, see the trigger interval in the tab Camera.</p>
+		<p class="pc3">Printer (PrusaLink)</p>
+		<p class="line">Status: <b id="pl_status">-</b></p>
+		<table>
+			<tr><td class="pc1">IP address</td><td><input type="text" id="pl_ip" data-bind="pl_ip"></td></tr>
+			<tr><td class="pc1">API key</td><td><input type="password" id="pl_key" autocomplete="off"></td></tr>
+			<tr><td></td><td><button class="btn_save" data-act="form" data-url="pl_config" data-fields="ip=pl_ip,key=pl_key">Save</button></td></tr>
+		</table>
+		<p class="hint">The connection is needed for <b>Record every print</b>. The API key is on the printer in Settings, Network, PrusaLink.</p>
+	</div>

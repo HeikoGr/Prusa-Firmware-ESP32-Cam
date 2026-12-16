@@ -16,6 +16,8 @@ FILES = {
     "styles_css": "styles.css",
     "scripts_js": "scripts.js",
     "page_config_html": "page_config.html",
+    "page_control_html": "page_control.html",
+    "page_timelapse_html": "page_timelapse.html",
     "page_wifi_html": "page_wifi.html",
     "page_auth_html": "page_auth.html",
     "page_system_html": "page_system.html",

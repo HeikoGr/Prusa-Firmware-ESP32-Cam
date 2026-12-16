@@ -78,6 +78,8 @@ public:
   void SaveTimeLapseFunctionStatus(bool);
   void SaveExternalTemperatureSensorEnable(bool);
   void SaveExternalTemperatureSensorUnit(uint8_t);
+  void SavePrusaLinkIp(String);
+  void SavePrusaLinkApiKey(String);
   void SaveWifiEapEnable(bool);
   void SaveWifiEapIdentity(String);
   void SaveWifiEapUsername(String);
@@ -127,6 +129,8 @@ public:
   bool LoadTimeLapseFunctionStatus();
   bool LoadExternalTemperatureSensorEnable();
   uint8_t LoadExternalTemperatureSensorUnit();
+  String LoadPrusaLinkIp();
+  String LoadPrusaLinkApiKey();
   bool LoadWifiEapEnable();
   String LoadWifiEapIdentity();
   String LoadWifiEapUsername();

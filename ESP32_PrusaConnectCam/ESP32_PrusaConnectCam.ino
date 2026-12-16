@@ -69,6 +69,11 @@ void setup() {
   Serial.println(F("Prusa ESP32-cam https://prusa3d.cz"));
   Serial.print(F("SW Version: "));
   Serial.println(SW_VERSION);
+  Serial.print(F("Variant: "));
+  Serial.print(FW_VARIANT);
+  Serial.print(F(" ("));
+  Serial.print(FW_VARIANT_VERSION);
+  Serial.println(F(")"));
   Serial.print(F("Build: "));
   Serial.println(SW_BUILD);
 #if (CONSOLE_VERBOSE_DEBUG == true)
@@ -84,7 +89,7 @@ void setup() {
   /* init micro SD card and logs */
   SystemLog.SetLogLevel((LogLevel_enum)EEPROM.read(EEPROM_ADDR_LOG_LEVEL));
   SystemLog.Init();
-  xTaskCreatePinnedToCore(System_TaskLogger, "Logger", 3840, NULL, 2, &Task_Logger, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskLogger, "Logger", 5120, NULL, 2, &Task_Logger, 0); /*function, description, stack size, parameters, priority, task handle, core*/
 
   /* init System lib */
   System_Init();
@@ -135,23 +140,23 @@ void setup() {
   /* SystemNtpOtaUpdate: the OTA download from GitHub (TLS, HTTPUpdate) needs the most stack, with 5600 B only 428 B free */
   xTaskCreatePinnedToCore(System_TaskMain, "SystemNtpOtaUpdate", 6400, NULL, 1, &Task_SystemMain, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_SystemMain));
-  xTaskCreatePinnedToCore(System_TaskCaptureAndSendPhoto, "CaptureAndSendPhoto", 5200, NULL, 2, &Task_CapturePhotoAndSend, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskCaptureAndSendPhoto, "CaptureAndSendPhoto", 6144, NULL, 2, &Task_CapturePhotoAndSend, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_CapturePhotoAndSend));
-  xTaskCreatePinnedToCore(System_TaskWifiManagement, "WiFiManagement", 3000, NULL, 3, &Task_WiFiManagement, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskWifiManagement, "WiFiManagement", 4096, NULL, 3, &Task_WiFiManagement, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_WiFiManagement));
 #if (true == ENABLE_SD_CARD)
-  xTaskCreatePinnedToCore(System_TaskSdCardCheck, "CheckMicroSdCard", 2800, NULL, 4, &Task_SdCardCheck, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskSdCardCheck, "CheckMicroSdCard", 5120, NULL, 4, &Task_SdCardCheck, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_SdCardCheck));
 #endif
-  xTaskCreatePinnedToCore(System_TaskSerialCfg, "CheckSerialConfiguration", 2800, NULL, 5, &Task_SerialCfg, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskSerialCfg, "CheckSerialConfiguration", 4096, NULL, 5, &Task_SerialCfg, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_SerialCfg));
-  xTaskCreatePinnedToCore(System_TaskSystemTelemetry, "PrintSystemTelemetry", 3000, NULL, 6, &Task_SystemTelemetry, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskSystemTelemetry, "PrintSystemTelemetry", 4096, NULL, 6, &Task_SystemTelemetry, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_SystemTelemetry));
   /* system LED blinks from the esp_timer task, without own task */
   if (false == system_led.start()) {
     SystemLog.AddEvent(LogLevel_Error, F("System LED timer start failed"));
   }
-  xTaskCreatePinnedToCore(System_TaskWiFiWatchdog, "WiFiWatchdog", 2900, NULL, 8, &Task_WiFiWatchdog, 0); /*function, description, stack size, parameters, priority, task handle, core*/
+  xTaskCreatePinnedToCore(System_TaskWiFiWatchdog, "WiFiWatchdog", 4096, NULL, 8, &Task_WiFiWatchdog, 0); /*function, description, stack size, parameters, priority, task handle, core*/
   ESP_ERROR_CHECK(esp_task_wdt_add(Task_WiFiWatchdog));
   /* SocketIo: the TLS handshake runs in this task (the same as the OTA in SystemNtpOtaUpdate). Not in the WDG, the TLS handshake timeout of the library is 120 s */
   xTaskCreatePinnedToCore(System_TaskSocketIo, "SocketIo", 6400, NULL, 2, &Task_SocketIo, 0); /*function, description, stack size, parameters, priority, task handle, core*/
@@ -160,6 +165,9 @@ void setup() {
   /* stack size of the async_tcp task (web server) is set in the build_opt.h: -DCONFIG_ASYNC_TCP_STACK_SIZE */
 
   SystemLog.AddEvent(LogLevel_Info, F("MCU configuration done"));
+
+  /* boot finished - stop capturing the boot log buffer */
+  SystemLog.MarkBootComplete();
 
 #if (false == CERT_DIAGNOSTIC)
   /* loop() is used only for the certificate diagnostic. The loopTask is deleted and its stack (8 KB) is free for other tasks */

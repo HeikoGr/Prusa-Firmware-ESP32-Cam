@@ -30,6 +30,7 @@
 #include <sys/time.h>
 #include <string.h>
 
+#include <string.h>
 #include "exif.h"
 #include "exif_defines.h"
 

@@ -25,6 +25,8 @@ static const uint16_t SioFrameSizes[SIO_FRAME_SIZE_COUNT][2] = {
   { 1600, 1200 },  /* FRAMESIZE_UXGA */
   { 1280, 720 },   /* FRAMESIZE_HD, HD */
   { 1920, 1080 },  /* FRAMESIZE_FHD, FHD */
+  { 2048, 1536 },  /* FRAMESIZE_QXGA */
+  { 2560, 1920 },  /* FRAMESIZE_QSXGA */
 };
 
 /**

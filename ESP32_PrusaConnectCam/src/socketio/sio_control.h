@@ -18,7 +18,7 @@
 #include "../logging/log_level.h"
 #include "../protobuf/prusa_cam.pb.h"
 
-#define SIO_FRAME_SIZE_COUNT  9     ///< count of the frame sizes on the web page, the same order as Camera::GetFrameSizeWidth()
+#define SIO_FRAME_SIZE_COUNT  11    ///< count of the frame sizes on the web page, the same order as Camera::GetFrameSizeWidth()
 #define SIO_FRAME_SIZE_NONE   0xFF  ///< resolution is not in the message
 
 /**

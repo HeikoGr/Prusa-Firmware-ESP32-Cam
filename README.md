@@ -1,5 +1,31 @@
 # PrusaConnect ESP32-CAM
 
+**As featured on Hackaday:** [Camera Upgrades For 3D Printers](https://hackaday.com/2026/11/25/camera-upgrades-for-3d-printers/) (25 Nov 2026).
+
+> ## ⚡ Variant branch: `xiao-esp32s3-ov5640-1.1.4`
+> This branch is a customised build of the upstream firmware (base **v1.1.4**) for the
+> **Seeed Studio XIAO ESP32-S3 Sense** board fitted with an **OV5640** autofocus camera.
+> It adds OV5640 autofocus, software digital zoom + pan/tilt, an exposure lock,
+> fine image tuning, save/restore presets, on-device SD recovery/file management,
+> PrusaLink auto-timelapse, and more. See **[ESP32_PrusaConnectCam/CHANGELOG.md](ESP32_PrusaConnectCam/CHANGELOG.md)**
+> for the full, dated list of every change (variant version `1.1.4-xiao-ov5640.NN`).
+>
+> **WiFi setup:** no credentials are needed in the source. After flashing, connect to the WiFi
+> `ESP32_camera` (password `12345678`) and enter your network at http://192.168.0.1.
+> To build them in instead, see `WIFI_FORCE_STA_CREDENTIALS` in `ESP32_PrusaConnectCam/mcu_cfg.h`.
+> Board: `XIAO_ESP32S3`, PSRAM `OPI`, Flash `8MB`, Partition `default_8MB`.
+> Pre-built binaries are **not** committed (they embed WiFi credentials if that option is used).
+>
+> **SD card:** use a **high-endurance** microSD card (the kind sold for dash cams), formatted
+> FAT32 with the SD Association's [SD Card Formatter](https://www.sdcard.org/downloads/formatter/)
+> rather than Windows. The firmware fixes in the changelog get any card to mount on the XIAO, but
+> ordinary cards still occasionally failed to initialise at boot or needed reformatting after
+> heavy timelapse writing; a high-endurance card ended that. If a card does become corrupt, the
+> System page has a Recover / Reformat SD button.
+>
+> **Credit:** independent fork of [prusa3d/Prusa-Firmware-ESP32-Cam](https://github.com/prusa3d/Prusa-Firmware-ESP32-Cam),
+> licensed **GPL-3.0** (see [LICENSE](LICENSE)). Not affiliated with or endorsed by Prusa Research.
+
 This repository includes source code and firmware releases for the **ESP32-cam** module programmed in the **Arduino IDE**. Currently, several versions of boards built on **ESP32/ESP32S3** processors with a camera chip are supported. You can find a list of supported boards below. Additionally, for each supported board, there is a guide on how to upload the firmware, how to compile code for it, some basic information and a list of known issues for this particular board.
 
 This project uses other libraries. It is necessary to install them in the Arduino IDE:
@@ -276,13 +302,16 @@ The camera offers a web API, allowing several operations to be performed through
 | http://IP/action_reboot   | Reboot MCU                                       |
 | http://IP/get_logs        | Get logs from micro SD card                      |
 | http://IP/saved-photo.jpg | Get last captured photo                          |
+| http://IP/status          | JSON: photo, stream, printer, timelapse          |
+| http://IP/stream_stop     | Stop the stream                                  |
+| http://IP/tl_frame?n=0    | One frame of the running or last timelapse       |
 | http://IP/get_temp        | Get temperature from external sensor             |
 | http://IP/get_hum         | Get humidity from external sensor                |
 
 <a name="stream"></a>
 ## Video stream 
 
-The video stream is available at **http://IP/stream.mjpg**.
+The video stream is available at **http://IP/stream.mjpg**. The web page shows it with **Start stream** in place of the photo. Only one stream can run at a time. Its resolution is set in the **Camera** tab (**Stream resolution**), a smaller one runs smoother. Photos keep the photo resolution; if the two differ, the stream pauses for about a second for each photo.
 
 <a name="man_focus"></a>
 ## Manual camera focus

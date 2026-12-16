@@ -37,6 +37,8 @@ class MicroSd {
 private:
   bool CardDetected;              ///< Card detected status
   bool DetectAfterBoot;           ///< Card detect after boot
+  volatile bool CardFormatting;   ///< FormatCard() is running and holds the mutex
+  bool CardMountFailed;           ///< set when a mount attempt failed (likely corrupt FAT); cleared on success
   uint32_t CardSizeMB;            ///< Card size
   uint32_t CardTotalMB;           ///< Card total size
   uint32_t CardUsedMB;            ///< Card used size
@@ -60,6 +62,9 @@ public:
   void InitSdCard(bool i_verbose = true);
   void ReinitCard(bool i_verbose = true);
   void DeinitSdCard();
+  bool FormatCard();
+  bool GetCardMountFailed();
+  bool GetCardFormatting();
   bool OpenFile(File*, String);
   void CloseFile(File*);
   bool CheckOpenFile(File*);

@@ -352,6 +352,11 @@ void Logs::LoggerWrite(const char *i_data, size_t i_len) {
   LogPrintToConsole(i_data, i_len);
 
 #if (true == ENABLE_SD_CARD)
+  /* formatting holds the card mutex for minutes, the logger task must not wait for it (WDG) */
+  if (true == GetCardFormatting()) {
+    return;
+  }
+
   /* append log message to log file */
   SdLock();
   if (LogFd >= 0) {
@@ -531,6 +536,10 @@ bool Logs::LogFileWriteHeader(const String &i_msg) {
 */
 void Logs::LogFileFlush() {
 #if (true == ENABLE_SD_CARD)
+  if (true == GetCardFormatting()) {
+    return;
+  }
+
   SdLock();
   if ((LogFd >= 0) && (true == LogFileDirty)) {
     if (0 == fsync(LogFd)) {
@@ -606,7 +615,7 @@ void Logs::LogCardFull() {
 */
 void Logs::LogCardRetry() {
 #if (true == ENABLE_SD_CARD)
-  if ((millis() - LastCardRetryTime) < LOGS_CARD_RETRY) {
+  if ((true == GetCardFormatting()) || ((millis() - LastCardRetryTime) < LOGS_CARD_RETRY)) {
     return;
   }
   LastCardRetryTime = millis();
@@ -725,6 +734,9 @@ void Logs::AddEvent(LogLevel_enum level, String msg, bool newLine, bool date) {
       log_msg += "\n";
     }
 
+    /* capture to boot / error buffers */
+    CaptureBuffers(log_msg, level);
+
     /* send log message to the logger task */
     LogEnqueue(&log_msg);
   }
@@ -760,6 +772,9 @@ void Logs::AddEvent(LogLevel_enum level, const __FlashStringHelper *msg, String 
       log_msg += "\n";
     }
 
+    /* capture to boot / error buffers */
+    CaptureBuffers(log_msg, level);
+
     /* send log message to the logger task */
     LogEnqueue(&log_msg);
   }
@@ -769,6 +784,128 @@ void Logs::AddEvent(LogLevel_enum level, const __FlashStringHelper *msg, String 
   }
 #endif
  }
+
+/**
+   @info Append a logged message to the in-RAM boot and error buffers.
+         Called from AddEvent in all tasks, therefore under own mutex.
+   @param String - the fully formatted log message
+   @param LogLevel_enum - the message level
+   @return none
+*/
+void Logs::CaptureBuffers(const String &msg, LogLevel_enum level) {
+  xSemaphoreTake(BufferMutex, portMAX_DELAY);
+  /* boot log: keep everything until boot is marked complete */
+  if (false == BootComplete) {
+    if (BootLog.length() < LOG_BOOT_BUFFER_MAX) {
+      BootLog += msg;
+    }
+  }
+
+  /* error log: keep errors and warnings in a size-capped ring buffer */
+  if (level <= LogLevel_Warning) {
+    ErrorLog += msg;
+    if (ErrorLog.length() > LOG_ERROR_BUFFER_MAX) {
+      /* drop the oldest quarter to make room */
+      ErrorLog.remove(0, ErrorLog.length() - (LOG_ERROR_BUFFER_MAX * 3 / 4));
+    }
+  }
+  xSemaphoreGive(BufferMutex);
+}
+
+/**
+   @info Routine (high-frequency) log event. Only logged when routine logging
+         is enabled, so the periodic photo/upload messages can be silenced.
+   @param LogLevel_enum - log level
+   @param String - log message
+   @param bool - new line
+   @param bool - date
+   @return none
+*/
+void Logs::AddEventRoutine(LogLevel_enum level, String msg, bool newLine, bool date) {
+  if (false == RoutineEnable) {
+    return;
+  }
+  AddEvent(level, msg, newLine, date);
+}
+
+/**
+   @info Routine (high-frequency) log event (flash-string variant).
+   @param LogLevel_enum - log level
+   @param const __FlashStringHelper - log message
+   @param String - parameters
+   @param bool - new line
+   @param bool - date
+   @return none
+*/
+void Logs::AddEventRoutine(LogLevel_enum level, const __FlashStringHelper *msg, String parameters, bool newLine, bool date) {
+  if (false == RoutineEnable) {
+    return;
+  }
+  AddEvent(level, msg, parameters, newLine, date);
+}
+
+/**
+   @info Mark boot complete - stop capturing messages to the boot log.
+   @param none
+   @return none
+*/
+void Logs::MarkBootComplete() {
+  BootComplete = true;
+}
+
+/**
+   @info Get the captured boot log.
+   @param none
+   @return String - boot log
+*/
+String Logs::GetBootLog() {
+  xSemaphoreTake(BufferMutex, portMAX_DELAY);
+  String ret = BootLog;
+  xSemaphoreGive(BufferMutex);
+  return ret;
+}
+
+/**
+   @info Get the captured error/warning log.
+   @param none
+   @return String - error log
+*/
+String Logs::GetErrorLog() {
+  xSemaphoreTake(BufferMutex, portMAX_DELAY);
+  String ret = ErrorLog;
+  xSemaphoreGive(BufferMutex);
+  return ret;
+}
+
+/**
+   @info Clear the error/warning log buffer.
+   @param none
+   @return none
+*/
+void Logs::ClearErrorLog() {
+  xSemaphoreTake(BufferMutex, portMAX_DELAY);
+  ErrorLog = "";
+  xSemaphoreGive(BufferMutex);
+}
+
+/**
+   @info Enable/disable routine (high-frequency) messages.
+   @param bool - enable
+   @return none
+*/
+void Logs::SetRoutineLogEnable(bool i_data) {
+  RoutineEnable = i_data;
+  AddEvent(LogLevel_Info, F("Routine log messages: "), String((true == i_data) ? "enabled" : "disabled"));
+}
+
+/**
+   @info Get routine messages state.
+   @param none
+   @return bool - state
+*/
+bool Logs::GetRoutineLogEnable() {
+  return RoutineEnable;
+}
 
 /**
    @info Set file name

@@ -12,6 +12,7 @@
 			<tr><td style="height: 1px;"></td><td style="height: 1px;"></td></tr>
 			<tr><td class="ps3">Firmware</td><td></td></tr>
             <tr><td class="ps1">Version</td><td class="ps2" id="sw_ver" data-bind="sw_ver"></td></tr>
+			<tr><td class="ps1">Variant</td><td class="ps2" id="sw_variant" data-bind="sw_variant"></td></tr>
 			<tr><td class="ps1">Build</td><td class="ps2" id="sw_build" data-bind="sw_build"></td></tr>
 			<tr><td class="ps1">FW File</td><td class="ps2" id="fw_file" data-bind="fw_file"></td></tr>
 
@@ -29,23 +30,25 @@
 			   </td>
 		   </tr>
 		   <tr><td class="pc1">Get logs</td><td ><button class="btn_update" data-act="open" data-url="get_logs">Get logs</button></td></tr>
+		   <tr><td class="pc1">Boot log</td><td ><button class="btn_update" data-act="open" data-url="get_bootlog">Boot log</button></td></tr>
+		   <tr><td class="pc1">Error log</td><td ><button class="btn_update" data-act="open" data-url="get_errorlog">Error log</button></td></tr>
+		   <tr><td class="pc1" title="Messages of every photo, upload and telemetry. Off after every start.">Routine log messages</td><td class="pc2"><label class="switch"><input type="checkbox" name="routine_log" id="routine_logid" data-bind="routine_log" data-set="routine_log?" data-onoff><span class="checkbox_slider round"></span></label> <span id="status_routine_log" data-on="routine_log"></span></td></tr>
 		   <tr><td style="height: 1px;"></td><td style="height: 1px;"></td></tr>
 		   <tr><td class="ps3">Micro SD card</td><td></td></tr>
 		   <tr><td class="ps1">Card status</td><td class="ps2" id="sd_status" data-bind="sd_status"></td></tr>
 		   <tr><td class="ps1">Capacity</td><td class="ps2"><span id="sd_total" data-bind="sd_total"></span> MB</td></tr>
 		   <tr><td class="ps1">Available</td><td class="ps2"><div class="progress-container"><div class="progress-bar" id="progress_bar_sd_free" data-bar="sd_free_p">0%</div></div></td></tr>
 		   <tr><td class="ps1">Used</td><td class="ps2"><div class="progress-container"><div class="progress-bar" id="progress_bar_sd_used" data-bar="sd_used_p">0%</div></div></td></tr>
+		   <tr><td class="ps1" title="Formats a card that can not be read. A card that can be read stays as it is.">Recover card</td><td class="ps2"><button class="btn_update" data-act="call" data-url="sd_format" data-post="confirm=yes" data-confirm="Recover the SD card? A card that can not be read is formatted to FAT32 and ALL FILES on it are lost.">Recover / Reformat SD</button> <span></span></td></tr>
         </table>
     </center>
     <br>
     <center>
         <table id="update">
             <tr><td class="ps3">Firmware update</td><td></td></tr>
-			<tr><td class="ps1">Available from cloud</td><td class="ps2"><span id="sw_new_ver" data-bind="sw_new_ver"></span> &nbsp;<button class="btn_update" data-act="check">Check for Updates</button></td></tr>
             <tr><td class="ps1">Status</td><td><span class="ps2" id="status">Ready</span></td></tr>
 			<tr><td class="ps1">Progress</td><td class="ps2"><div class="progress-container"><div class="progress-bar" id="myProgressBar">0%</div></div></td></tr>
             <tr><td></td><td><input type="file" id="firmwareInput" accept=".bin"></td></tr>
             <tr><td></td><td><input type="submit" class="btn_update" value="Update from File" data-act="upload"></td></tr>
-			<tr><td></td><td><input type="submit" class="btn_update" value="Update from Cloud" data-act="cloud"></td></tr>
         </table>
     </center>

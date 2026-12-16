@@ -215,7 +215,7 @@ nav {
 }
 #cfg_bar li {
     display: inline-block;
-    padding: 4px 10px 14px;
+    padding: 4px 8px 14px;
     font-size: 16px;
 }
 /* the tabs start 80 px from the left, in line with the content below them */
@@ -248,7 +248,7 @@ nav {
     height: 19px;
 }
 /* a narrower window: icons only, the names are in the tooltips */
-@media (max-width: 1420px) {
+@media (max-width: 1700px) {
     .actions span {
         display: none;
     }
@@ -870,4 +870,97 @@ td.w2:not([align]) {
     #botton p {
         margin: 0;
     }
+}
+
+/* ----- tabs focus & zoom and timelapse, player ----- */
+[hidden] {
+    display: none !important;
+}
+
+.top-links {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin: 0 12px 0 auto;
+    font: 500 13px/20px var(--ff);
+}
+
+.top-links a {
+    color: var(--ink2);
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+}
+
+.panel {
+    padding: 0 8px 8px 0;
+    max-width: 600px;
+}
+
+.panel .pc3 {
+    margin: 18px 0 8px;
+}
+
+.panel .pc3:first-child {
+    margin-top: 6px;
+}
+
+.line {
+    margin: 8px 0;
+    font: 400 12px/17px var(--ff);
+    color: var(--ink);
+}
+
+.hint {
+    margin: 6px 0;
+    font: 400 11px/15px var(--ff);
+    color: var(--ink3);
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.panel table td:first-child {
+    width: 80px;
+}
+
+.slider.wide {
+    width: 250px;
+    vertical-align: middle;
+}
+
+#pt_frame {
+    position: relative;
+    width: 200px;
+    height: 150px;
+    border: 1px solid var(--line2);
+    background: var(--surface3);
+}
+
+#pt_crop {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--accent);
+    background: rgba(238, 91, 35, .2);
+    opacity: .4;
+    touch-action: none;
+}
+
+#pt_crop.on {
+    opacity: 1;
+    cursor: move;
+}
+
+#player {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+#player .slider {
+    flex: 1;
+    min-width: 0;
 }

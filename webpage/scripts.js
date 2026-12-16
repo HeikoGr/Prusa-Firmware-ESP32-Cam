@@ -9,6 +9,8 @@
  *   data-bar="key"    progress bar, json_input[key] is a percentage
  *   data-set="url"    on change send the new value to url + value
  *   data-say          show the firmware response to the user
+ *   data-onoff        data-set of a checkbox sends "on" / "off" instead of true / false
+ *   data-photo        take a new photo after the change
  *   data-act="name"   on click run ACTIONS[name]
  */
 'use strict';
@@ -75,6 +77,8 @@ async function loadData() {
 	});
 	byId('light-icon').classList.toggle('on', isOn(data.led));
 	setIcon('main-wifi-signal', wifiIcon(data.rssi), 19, 12);
+	showZoom(data);
+	showPrinter(data);
 	paintSliders();
 }
 
@@ -104,6 +108,9 @@ async function sendValue(el, value) {
 		notify(response);
 	}
 	await loadData();
+	if (el.hasAttribute('data-photo')) {
+		takePhoto();
+	}
 }
 
 /* ---------- pages ---------- */
@@ -116,7 +123,11 @@ async function loadPage(link) {
 		setTimeout(loadWifiTable, 500);
 	}
 	validatePasswords();
-	if (content.querySelector('[data-bind]')) {
+	showStatus();
+	if (byId('af_status')) {
+		getText('af_status').then(setFocusStatus).catch(() => {});
+	}
+	if (content.querySelector('[data-bind], #zoomid')) {
 		await loadData();
 	}
 }
@@ -317,6 +328,49 @@ const ACTIONS = {
 		location.reload();
 	},
 
+	/* call an action of the firmware and show its answer next to the button or in data-out="id".
+	   data-url, optional data-confirm="question", data-post="body of the POST request" and data-photo */
+	async call(el) {
+		if (el.dataset.confirm && !confirm(el.dataset.confirm)) {
+			return;
+		}
+		const out = el.dataset.out ? byId(el.dataset.out) : el.nextElementSibling;
+		out.textContent = 'working...';
+		try {
+			const response = await fetch(el.dataset.url, el.dataset.post ? { method: 'POST', body: new URLSearchParams(el.dataset.post) } : {});
+			out.textContent = await response.text();
+			if (response.ok && el.hasAttribute('data-photo')) {
+				takePhoto();
+			}
+		} catch (error) {
+			out.textContent = 'The camera is not reachable';
+		}
+		await loadData();
+		await pollPhoto();
+	},
+
+	/* autofocus: the status is read several times, to see the change from focusing to focused */
+	async focus(el) {
+		try {
+			setFocusStatus(await getText(el.dataset.url));
+			for (let i = 0; i < 5; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				setFocusStatus(await getText('af_status'));
+			}
+		} catch (error) {
+			setFocusStatus('The camera is not reachable');
+			return;
+		}
+		takePhoto();
+	},
+
+	play: openPlayer,
+	closeplayer: closePlayer,
+
+	pause() {
+		playTimelapse(!player.paused);
+	},
+
 	/* start / stop the stream in place of the photo */
 	async stream() {
 		if (streaming) {
@@ -328,6 +382,7 @@ const ACTIONS = {
 			notify('The stream is already open in another window');
 			return;
 		}
+		closePlayer();
 		streaming = true;
 		streamSeen = false;
 		streamStart = Date.now();
@@ -438,13 +493,20 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('change', (event) => {
 	const el = event.target;
 	if (el.dataset.set) {
-		sendValue(el, (el.type == 'checkbox') ? el.checked : el.value);
+		const checked = el.hasAttribute('data-onoff') ? (el.checked ? 'on' : 'off') : el.checked;
+		sendValue(el, (el.type == 'checkbox') ? checked : el.value);
 	}
 });
 
 document.addEventListener('input', (event) => {
 	if (event.target.classList.contains('slider')) {
 		paintSlider(event.target);
+	}
+	if (event.target.id == 'zoomid') {
+		showZoomText();
+	}
+	if (event.target.id == 'tl_pos') {
+		seekTimelapse(Number(event.target.value));
 	}
 	if (event.target.type == 'password' || event.target.classList.contains('reveal')) {
 		validatePasswords();
@@ -469,6 +531,8 @@ async function pollPhoto() {
 		return;
 	}
 	cameraStream = status.stream;
+	cameraStatus = status;
+	showStatus();
 	const photo = byId('photo');
 	if (streaming) {
 		if (status.stream) {
@@ -477,7 +541,7 @@ async function pollPhoto() {
 		} else if (streamSeen || Date.now() - streamStart > 10000) {
 			stopStream(false);   /* e.g. restart of the camera, the browser does not report the end of the stream */
 		}
-	} else if (status.photo_id && status.photo_id != photoId) {
+	} else if (!player.open && status.photo_id && status.photo_id != photoId) {
 		photoId = status.photo_id;
 		photo.src = 'saved-photo.jpg?id=' + photoId;
 		byId('photo_label').textContent = 'Photo taken:';
@@ -513,5 +577,271 @@ async function pollLoop() {
 	setTimeout(pollLoop, 2000);
 }
 
-loadPage(document.querySelector('#links a'));
+/* take a new photo, it is shown by pollPhoto(). The stream shows the change by itself */
+function takePhoto() {
+	if (!streaming) {
+		getText('action_capture').catch(() => {});
+	}
+}
+
+/* ---------- focus, zoom and position ---------- */
+
+const view = { zoom: 100, pan: 50, tilt: 50 };   /* [%], pan and tilt 50 = centre */
+let drag = null;        /* the frame of the position is being moved */
+let panTimer = 0;
+
+function setFocusStatus(text) {
+	if (byId('af_status')) {
+		byId('af_status').textContent = text;
+	}
+}
+
+function showZoomText() {
+	const slider = byId('zoomid');
+	byId('zoom_val').textContent = (slider.value / 100).toFixed(1) + 'x (max ' + (slider.max / 100).toFixed(1) + 'x)';
+}
+
+function showZoom(data) {
+	const slider = byId('zoomid');
+	if (!slider) {
+		return;
+	}
+	slider.max = data.zoom_max;
+	slider.value = data.zoom;
+	slider.disabled = data.zoom_max <= 100;
+	showZoomText();
+	if (!drag) {
+		view.zoom = data.zoom;
+		view.pan = data.pan;
+		view.tilt = data.tilt;
+	}
+	placeCrop();
+}
+
+function placeCrop() {
+	const crop = byId('pt_crop');
+	const size = 10000 / view.zoom;   /* visible part of the photo [%] */
+	const zoomed = view.zoom > 100;
+	crop.style.width = crop.style.height = size + '%';
+	crop.style.left = (100 - size) * view.pan / 100 + '%';
+	crop.style.top = (100 - size) * view.tilt / 100 + '%';
+	crop.classList.toggle('on', zoomed);
+	byId('pt_hint').textContent = zoomed ? 'Drag the frame to choose the visible part.' : 'Zoom in first, then drag the frame to choose the visible part.';
+}
+
+/* the position is saved only at the end of the move (save) */
+function sendPosition(save) {
+	return getText('pantilt?pan=' + view.pan + '&tilt=' + view.tilt + (save ? '&save=1' : '')).catch(() => {});
+}
+
+document.addEventListener('pointerdown', (event) => {
+	if (event.target.id == 'pt_crop' && view.zoom > 100) {
+		drag = { x: event.clientX, y: event.clientY, pan: view.pan, tilt: view.tilt };
+		event.target.setPointerCapture(event.pointerId);
+		event.preventDefault();
+	}
+});
+
+document.addEventListener('pointermove', (event) => {
+	if (!drag || !byId('pt_frame')) {
+		return;
+	}
+	const frame = byId('pt_frame').getBoundingClientRect();
+	const free = 1 - 100 / view.zoom;   /* part of the frame where the crop can move */
+	const limit = (value) => Math.round(Math.max(0, Math.min(100, value)));
+	view.pan = limit(drag.pan + (event.clientX - drag.x) / (frame.width * free) * 100);
+	view.tilt = limit(drag.tilt + (event.clientY - drag.y) / (frame.height * free) * 100);
+	placeCrop();
+	if (!panTimer) {
+		panTimer = setTimeout(() => {
+			panTimer = 0;
+			if (drag) {
+				sendPosition(false);
+			}
+		}, 150);
+	}
+});
+
+['pointerup', 'pointercancel'].forEach((name) => document.addEventListener(name, () => {
+	if (drag) {
+		drag = null;
+		sendPosition(true).then(takePhoto);
+	}
+}));
+
+/* ---------- timelapse and printer ---------- */
+
+let cameraStatus = null;   /* last answer of /status */
+
+function showPrinter(data) {
+	const key = isOn(data.pl_key_set);
+	if (byId('pl_key')) {
+		byId('pl_key').placeholder = key ? '(saved)' : '(not set)';
+	}
+	/* without the API key the address is only the default value */
+	const link = byId('printer_link');
+	link.hidden = !key || !/^[\w.-]+(:\d+)?$/.test(data.pl_ip);
+	if (!link.hidden) {
+		link.href = 'http://' + data.pl_ip + '/';
+	}
+}
+
+/* state from /status on the tabs Focus & zoom and Timelapse */
+function showStatus() {
+	const status = cameraStatus;
+	if (!status) {
+		return;
+	}
+	if (player.open && (!status.tl_play || status.tl_name != player.name)) {
+		closePlayer();   /* a new recording has started */
+	}
+	if (player.open) {
+		setPlayerRange(status.tl_play);
+	}
+	if (byId('af_controls')) {
+		byId('af_controls').hidden = !status.af;
+		byId('af_none').hidden = status.af;
+	}
+	if (byId('tl_status')) {
+		byId('tl_status').textContent = !status.sd ? 'no SD card' : status.tl_rec ? 'recording, ' + status.tl_frames + ' frames' : 'not recording';
+		byId('tl_btn').textContent = status.tl_rec ? 'Stop recording' : 'Start recording';
+		byId('tl_btn').dataset.url = status.tl_rec ? 'tl_video?stop' : 'tl_video?start';
+		byId('tl_btn').disabled = !status.sd;
+		byId('tl_show').textContent = status.tl_rec ? 'Show recording so far' : 'Show last recording';
+		byId('tl_show').disabled = !status.tl_play || player.open;
+		byId('pl_status').textContent = status.printer || '-';
+	}
+}
+
+/* ---------- player: frames of the running or last recording in place of the photo ---------- */
+
+const FRAME_TIME = 100;   /* [ms], TIMELAPS_VIDEO_FPS in mcu_cfg.h */
+const MAX_FRAMES = 200;   /* longer recordings are played with a bigger step */
+const player = { open: false, paused: true, pos: 0, count: 0, name: '', run: 0 };   /* run: a new start, seek or close ends the previous loop */
+let seekNext = null;      /* only the last position of the slider is loaded, the camera reads one frame at a time */
+let seekBusy = false;
+
+function setPlayerRange(count) {
+	player.count = count;
+	byId('tl_pos').max = count - 1;
+	byId('tl_pos').value = player.pos;
+	paintSlider(byId('tl_pos'));
+}
+
+async function loadFrame(n) {
+	const img = new Image();
+	img.src = 'tl_frame?n=' + n + '&f=' + encodeURIComponent(player.name);
+	await img.decode();
+	return img.src;
+}
+
+function showFrame(n, src) {
+	player.pos = n;
+	byId('photo').src = src;
+	byId('photo_info').textContent = (n + 1) + ' / ' + player.count;
+	byId('tl_pos').value = n;
+	paintSlider(byId('tl_pos'));
+}
+
+function setPaused(paused) {
+	player.paused = paused;
+	byId('tl_pause').textContent = paused ? 'Play' : 'Pause';
+}
+
+function openPlayer() {
+	if (streaming) {
+		stopStream(true);
+	}
+	player.open = true;
+	player.name = cameraStatus.tl_name;
+	player.pos = 0;
+	byId('player').hidden = false;
+	byId('photo_label').textContent = 'Timelapse frame:';
+	setPlayerRange(cameraStatus.tl_play);
+	showStatus();
+	playTimelapse(false);
+	byId('photo').scrollIntoView({ block: 'nearest' });
+}
+
+function closePlayer() {
+	if (!player.open) {
+		return;
+	}
+	player.open = false;
+	player.run++;
+	byId('player').hidden = true;
+	photoId = 0;   /* back to the photo */
+	pollPhoto();
+}
+
+async function playTimelapse(paused) {
+	const run = ++player.run;
+	setPaused(paused);
+	if (paused) {
+		return;
+	}
+	const step = Math.ceil(player.count / MAX_FRAMES);
+	let n = (player.pos >= player.count - 1) ? 0 : player.pos;
+	let next = loadFrame(n);
+	try {
+		while (true) {
+			const time = Date.now();
+			const src = await next;
+			if (run != player.run) {
+				return;
+			}
+			showFrame(n, src);
+			if (n >= player.count - 1) {
+				setPaused(true);
+				return;
+			}
+			/* the next frame is loaded while this one is shown */
+			n = Math.min(n + step, player.count - 1);
+			next = loadFrame(n);
+			next.catch(() => {});
+			await new Promise((resolve) => setTimeout(resolve, Math.max(0, FRAME_TIME - (Date.now() - time))));
+			if (run != player.run) {
+				return;
+			}
+		}
+	} catch (error) {
+		playerError(run);
+	}
+}
+
+function playerError(run) {
+	if (run == player.run) {
+		player.run++;
+		setPaused(true);
+		byId('photo_info').textContent = 'the frame could not be loaded';
+	}
+}
+
+async function seekTimelapse(n) {
+	player.run++;
+	player.pos = n;
+	setPaused(true);
+	seekNext = n;
+	if (seekBusy) {
+		return;
+	}
+	seekBusy = true;
+	while (seekNext !== null && player.open) {
+		const pos = seekNext;
+		const run = player.run;
+		seekNext = null;
+		try {
+			const src = await loadFrame(pos);
+			if (run == player.run) {
+				showFrame(pos, src);
+			}
+		} catch (error) {
+			playerError(run);
+		}
+	}
+	seekBusy = false;
+}
+
+/* the tab can be in the address, e.g. /#timelapse */
+loadPage([...all('#links a')].find((link) => link.dataset.tab && location.hash == '#' + link.dataset.tab) || document.querySelector('#links a'));
 pollLoop();

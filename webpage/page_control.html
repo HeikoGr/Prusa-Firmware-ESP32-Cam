@@ -1,0 +1,20 @@
+	<div class="panel">
+		<p class="pc3">Focus</p>
+		<p class="hint" id="af_none" hidden>This camera has a fixed focus. Autofocus needs an OV5640 module with autofocus.</p>
+		<div id="af_controls">
+			<p class="line">Status: <b id="af_status">-</b></p>
+			<div class="row">
+				<button class="btn_update" data-act="focus" data-url="af_single">Focus now</button>
+				<button class="btn_update" data-act="focus" data-url="af_continuous">Continuous focus</button>
+				<button class="btn_update" data-act="focus" data-url="af_pause">Hold focus</button>
+				<button class="btn_update" data-act="focus" data-url="af_release">Release lens</button>
+			</div>
+			<p class="hint">To test the autofocus, press <b>Release lens</b> (the image gets blurry), then <b>Focus now</b> (it gets sharp again).</p>
+		</div>
+		<p class="pc3">Zoom</p>
+		<p class="line"><input type="range" class="slider wide" id="zoomid" min="100" max="400" step="10" value="100" aria-label="Digital zoom" data-set="zoom?level=" data-photo> <b id="zoom_val"></b></p>
+		<p class="hint">Digital zoom. The maximum depends on the resolution of the photo.</p>
+		<p class="pc3">Position</p>
+		<div id="pt_frame"><div id="pt_crop"></div></div>
+		<p class="hint" id="pt_hint"></p>
+	</div>

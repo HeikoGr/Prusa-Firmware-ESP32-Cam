@@ -13,18 +13,26 @@
 #define _MCU_CFG_H_
 
 /* ----------------- CAMERA TYPE  ---------------*/
-#define AI_THINKER_ESP32_CAM            true
+#define AI_THINKER_ESP32_CAM            false
 #define ESP32_WROVER_DEV                false
 #define CAMERA_MODEL_ESP32_S3_DEV_CAM   false
 #define CAMERA_MODEL_ESP32_S3_EYE_2_2   false
-#define CAMERA_MODEL_XIAO_ESP32_S3_CAM  false
+#define CAMERA_MODEL_XIAO_ESP32_S3_CAM  true
 #define CAMERA_MODEL_ESP32_S3_CAM       false
 #define ESP32_S3_WROOM_FREENOVE         false
 #define M5STACK_TIMERCAMERA             false
 #define ESP32_M5_UNIT_CAMS3             false
 
+/* ---------------- AUTOFOCUS CFG  --------------*/
+#define ENABLE_OV5640_AUTOFOCUS     true                    ///< enable OV5640 VCM autofocus support (uploads AF firmware to sensor MCU, skipped on other sensors)
+
 /* ---------------- BASIC MCU CFG  --------------*/
-#define SW_VERSION                  "1.1.4"                 ///< SW version
+/* SW_VERSION is the upstream base version obtained from GitHub. Keep it
+   unchanged: it is reported to Prusa Connect and used to identify the base
+   firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
+#define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
+#define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.52"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -41,12 +49,21 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 /* ------------ PRUSA BACKEND CFG  --------------*/
 #define HOST_URL_CAM_PATH           "/c/snapshot"           ///< path for sending photo to prusa connect
 #define HOST_URL_INFO_PATH          "/c/info"               ///< path for sending info to prusa connect
-#define REFRESH_INTERVAL_MIN        10                      ///< minimum refresh interval for sending photo to prusa connect [s]
+#define REFRESH_INTERVAL_MIN        1                       ///< minimum refresh interval for sending photo to prusa connect [s]
 #define REFRESH_INTERVAL_MAX        600                     ///< maximum refresh interval for sending photo to prusa connect [s]
 #define HOST_RESPONSE_TIMEOUT       10000                   ///< timeout for response from prusa connect [ms]
 #define TLS_HANDSHAKE_TIMEOUT       20                      ///< TLS handshake timeout [s]. Default in the core is 120 s, longer than WDG_TIMEOUT. Photo capture + handshake must be shorter than WDG_TIMEOUT
 #define HOST_SOCKET_TIMEOUT         5000                    ///< TCP connect and max wait for the progress of one write to prusa connect and to OTA server (check of the new version) [ms]. Default in the core is 30000, client.setTimeout() does not change it
 #define PHOTO_SEND_TIMEOUT          20000                   ///< max time for sending the photo data to prusa connect [ms]. Sending + one write (HOST_SOCKET_TIMEOUT) must be shorter than WDG_TIMEOUT
+
+/* -------------- DIGITAL ZOOM CFG --------------*/
+/* Digital zoom is a software centre-crop of the captured frame (the sensor
+   stays at the selected framesize). Zoom is capped per framesize so the cropped
+   output never falls below the minimum size below - otherwise a high zoom on a
+   small framesize would leave only a handful of pixels. */
+#define ZOOM_MAX_PERCENT            400                     ///< absolute maximum digital zoom [%]
+#define ZOOM_MIN_OUTPUT_WIDTH       640                     ///< zoomed crop never narrower than this [px]
+#define ZOOM_MIN_OUTPUT_HEIGHT      480                     ///< zoomed crop never shorter than this [px]
 
 /* -------------- STATUS LED CFG ----------------*/
 #define STATUS_LED_ON_DURATION      100                     ///< time for blink status LED when is module in the ON state [ms]
@@ -79,6 +96,10 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define WEB_APPLY_CFG_DELAY         500                     ///< apply WiFi cfg or restart MCU after the web response is sent [ms]
 
 /* --------------- OTA UPDATE CFG  --------------*/
+/* This is bespoke firmware, so checking the Prusa GitHub repo for "updates"
+   (and flashing stock firmware over it) is disabled. Local "Update from File"
+   still works. Set to true to restore GitHub version checks / cloud update. */
+#define ENABLE_OTA_CLOUD_UPDATE     false                   ///< enable GitHub OTA version check + cloud update
 #define OTA_UPDATE_API_SERVER       "api.github.com"        ///< OTA update server URL
 #define OTA_RESPONSE_TIMEOUT        10000                   ///< timeout for response from OTA server [ms]
 #define OTA_UPDATE_API_URL          F("/repos/prusa3d/Prusa-Firmware-ESP32-Cam/releases/latest")  ///< path to file with OTA update
@@ -112,6 +133,27 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define CFG_RESET_LOOP_DELAY        100                     ///< delay in the loop for reset cfg
 #define CFG_RESET_REQUEST_MAGIC     0x52455346              ///< reset cfg requested from the serial console, value in the RTC memory kept during the software restart
 
+/* ------------- LOG ROUTING / BUFFERS ----------*/
+/* "Routine" messages are the high-frequency operational logs (photo capture,
+   upload cycle, telemetry). They can be switched off at runtime so the boot /
+   error messages are easy to read. Default state after boot: */
+#define LOG_ROUTINE_MESSAGES_DEFAULT  false                 ///< true = show routine messages after boot, false = suppress
+#define LOG_BOOT_BUFFER_MAX           6000                  ///< max bytes kept in the in-RAM boot log
+#define LOG_ERROR_BUFFER_MAX          4000                  ///< max bytes kept in the in-RAM error/warning log (ring)
+
+/* --------------- MicroSD INIT -----------------*/
+/* SDMMC clock in kHz. The XIAO ESP32-S3 Sense SD slot is often unreliable at
+   the 20 MHz default; the code first tries SD_INIT_FREQ_KHZ, then retries at
+   the lower SD_INIT_FREQ_FALLBACK_KHZ. Frequencies: 40000=40MHz, 20000=20MHz,
+   400=probing/low. */
+#define SD_INIT_RETRY_COUNT         10                      ///< number of SD mount attempts
+#define SD_INIT_SETTLE_MS           800                     ///< delay before the first mount, lets the card power up
+#define SD_INIT_RETRY_DELAY_MS      350                     ///< delay between mount attempts
+#define SD_INIT_HIGHFREQ_ATTEMPTS   3                       ///< first N attempts use SD_INIT_FREQ_KHZ, rest use fallback
+#define SD_INIT_FREQ_KHZ            10000                   ///< first-attempts SDMMC clock [kHz] (lowered from 20 MHz for write reliability on the XIAO Sense SD-over-FPC wiring)
+#define SD_INIT_FREQ_FALLBACK_KHZ   400                     ///< retry SDMMC clock [kHz] (slow but reliable)
+#define SD_INIT_FORMAT_IF_FAILED    false                   ///< DESTRUCTIVE: format card to FAT32 if mount fails
+
 /* ---------------- MicroSD Logs ----------------*/
 #define LOGS_FILE_PREFIX            "SysLog_"               ///< syslog file name prefix, file name is prefix + NNNN + suffix
 #define LOGS_FILE_SUFFIX            ".log"                  ///< syslog file name suffix
@@ -128,7 +170,7 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 
 /* ---------------- AP MODE CFG  ----------------*/
 #define STA_AP_MODE_TIMEOUT         300000                  ///< how long is AP enable after start, when is module in the STA mode [ms]
-#define SERVICE_WIFI_SSID_UID       true                    ///< enable/disable added UID to service SSID name
+#define SERVICE_WIFI_SSID_UID       false                   ///< enable/disable added UID to service SSID name
 #define SERVICE_WIFI_SSID           F("ESP32_camera")       ///< service WI-FI SSID name. Maximum length SERVICE_WIFI_SSID + UID = 32
 #define SERVICE_WIFI_PASS           F("12345678")           ///< service WI-FI password
 #define SERVICE_WIFI_CHANNEL        10                      ///< service WI-FI channel
@@ -147,6 +189,18 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define WIFI_POWER_SAVE_DELAY       30000                   ///< time from the last request of the web page to the WiFi modem sleep [ms]
 #define WIFI_DISABLE_UNENCRYPTED_STA_PASS_CHECK false       ///< enable/disable WEP/WPA/WPA2/... encryption for STA mode . for the wifi network without encryption set to false
 
+/* --------- FORCED STA CREDENTIALS (optional) ---------
+   Off by default: WiFi is set up through the service AP and stored in EEPROM,
+   so the binary holds no credentials. When enabled, the module always boots straight into WiFi client (STA)
+   mode and connects to the network below using DHCP - it never starts the
+   configuration Access Point. The credentials are written to EEPROM on the
+   first boot (or whenever they differ), so the STA gating logic that reads
+   EEPROM stays consistent. Set WIFI_FORCE_STA_CREDENTIALS to false to
+   restore the normal AP-based provisioning behaviour. */
+#define WIFI_FORCE_STA_CREDENTIALS  false                   ///< force STA connection to the network below, disable service AP
+#define WIFI_FORCE_STA_SSID         F("YOUR_WIFI_SSID")     ///< WiFi SSID, only used when WIFI_FORCE_STA_CREDENTIALS is true
+#define WIFI_FORCE_STA_PASS         F("YOUR_WIFI_PASSWORD") ///< WiFi password, only used when WIFI_FORCE_STA_CREDENTIALS is true
+
 /* ----------------- NTP CFG --------------------*/
 #define NTP_SERVER_1                "pool.ntp.org"          ///< NTP server
 #define NTP_SERVER_2                "time.nist.gov"         ///< NTP server
@@ -158,15 +212,37 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define CAMERA_MODEL                "OV2640"                ///< Camera model string
 #define CAMERA_NAME_MAX_LEN         16                      ///< max length of the camera make and model string in EXIF incl. NUL. Set from the detected sensor
 #define CAMERA_SOFTWARE             "Prusa ESP32-cam"       ///< Camera software string
-#define FRAME_SIZE_VALUE_MAX        8                       ///< highest frame size value from the web (Camera::TransformFrameSizeDataType())
+#define FRAME_SIZE_VALUE_MAX        10                      ///< highest frame size value from the web (Camera::TransformFrameSizeDataType()). 0 - 8 same as upstream, 9 - 2048x1536, 10 - 2560x1920
 #define STREAM_FRAME_SIZE_PHOTO     255                     ///< frame size of the stream: same as the photo
 #define STREAM_PHOTO_SETTLE_TIME    600                     ///< photo during the stream with another resolution: time for the exposure after the change of the resolution [ms]
 #define CAMERA_EXIF_ROTATION_STREAM false                   ///< enable camera exif rotation for stream
+#define CAMERA_ROTATE_180_IN_SENSOR true                    ///< do "Image rotation 180 deg" with sensor mirror+flip (stream + AVI right way up), not EXIF
 
 /* ---------------- TIMELAPS CFG ----------------*/
 #define TIMELAPS_PHOTO_FOLDER       "/timelapse"            ///< folder for timelaps photos
 #define TIMELAPS_PHOTO_PREFIX       "photo"                 ///< photo name for timelaps
 #define TIMELAPS_PHOTO_SUFFIX       ".jpg"                  ///< photo file type for timelaps
+
+/* ------------- TIMELAPSE VIDEO CFG ------------*/
+/* On-device MJPEG-AVI timelapse recording, saved to the timelapse folder and
+   downloadable from the web UI ("SD card photos" list). Recording is started/
+   stopped manually; one frame is added per photo trigger, played back at
+   TIMELAPS_VIDEO_FPS (so a slow trigger interval becomes a fast timelapse). */
+#define ENABLE_TIMELAPSE_VIDEO      true                    ///< enable MJPEG-AVI timelapse recording
+#define TIMELAPS_VIDEO_PREFIX       "tl_"                   ///< timelapse video file-name prefix
+#define TIMELAPS_VIDEO_SUFFIX       ".avi"                  ///< timelapse video file type
+#define TIMELAPS_VIDEO_FPS          10                      ///< timelapse video playback frames per second
+
+/* --------------- PRUSALINK CFG ----------------*/
+/* Poll the printer's local PrusaLink API (v1) for print state, to auto
+   start/stop the timelapse video. Works on Prusa Core One / Buddy-firmware
+   printers. Get the API key on the printer: Settings -> Network -> PrusaLink.
+   The camera and printer must be on the same network. */
+#define ENABLE_PRUSALINK            true                    ///< enable PrusaLink print-state polling
+#define PRUSALINK_DEFAULT_IP        F("192.168.1.100")      ///< default printer LAN IP (set yours here or edit in the web UI)
+#define PRUSALINK_POLL_INTERVAL_S   10                      ///< poll interval [s]
+#define PRUSALINK_HTTP_TIMEOUT_MS   4000                    ///< HTTP request timeout [ms]
+#define PRUSALINK_AUTO_TIMELAPSE    true                    ///< default state of auto start/stop timelapse on print
 
 /* ---------------- FACTORY CFG  ----------------*/
 #define FACTORY_CFG_PHOTO_REFRESH_INTERVAL    30                ///< in the second
@@ -197,7 +273,7 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define FACTORY_CFG_GAIN_CTRL                 1                 ///< enable automatic gain
 #define FACTORY_CFG_AGC_GAIN                  0                 ///< automatic gain controll gain
 #define FACTORY_CFG_HOSTNAME                  F("connect.prusa3d.com")  ///< hostname for Prusa Connect
-#define FACTORY_CFG_ENABLE_SERVICE_AP         1                 ///< enable service AP mode
+#define FACTORY_CFG_ENABLE_SERVICE_AP         1                 ///< enable service AP mode (0 = boot straight to STA/DHCP)
 #define FACTORY_CFG_NETWORK_IP_METHOD         0                 ///< 0 - DHCP, 1 - Static IP
 #define FACTORY_CFG_NETWORK_STATIC_IP         F("255.255.255.255") ///< Static IP address
 #define FACTORY_CFG_NETWORK_STATIC_MASK       F("255.255.255.255") ///< Static Mask
@@ -355,7 +431,14 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define EEPROM_ADDR_EXT_SENS_UNIT_START           (EEPROM_ADDR_EXT_SENS_ENABLE_START + EEPROM_ADDR_EXT_SENS_ENABLE_LENGTH)
 #define EEPROM_ADDR_EXT_SENS_UNIT_LENGTH          1
 
-#define EEPROM_ADDR_WIFI_EAP_ENABLE_START         (EEPROM_ADDR_EXT_SENS_UNIT_START + EEPROM_ADDR_EXT_SENS_UNIT_LENGTH)
+#define EEPROM_ADDR_PRUSALINK_IP_START            (EEPROM_ADDR_EXT_SENS_UNIT_START + EEPROM_ADDR_EXT_SENS_UNIT_LENGTH)
+#define EEPROM_ADDR_PRUSALINK_IP_LENGTH           16    ///< IPv4 string (max 15) + 1 length byte
+
+#define EEPROM_ADDR_PRUSALINK_KEY_START           (EEPROM_ADDR_PRUSALINK_IP_START + EEPROM_ADDR_PRUSALINK_IP_LENGTH)
+#define EEPROM_ADDR_PRUSALINK_KEY_LENGTH          49    ///< API key (max 48) + 1 length byte
+
+/* Behind the PrusaLink items (upstream has them directly behind EXT_SENS_UNIT), so a camera updated from an older variant keeps its PrusaLink settings */
+#define EEPROM_ADDR_WIFI_EAP_ENABLE_START         (EEPROM_ADDR_PRUSALINK_KEY_START + EEPROM_ADDR_PRUSALINK_KEY_LENGTH)
 #define EEPROM_ADDR_WIFI_EAP_ENABLE_LENGTH        1
 
 #define EEPROM_ADDR_WIFI_EAP_IDENTITY_START       (EEPROM_ADDR_WIFI_EAP_ENABLE_START + EEPROM_ADDR_WIFI_EAP_ENABLE_LENGTH)
@@ -388,7 +471,8 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
                      EEPROM_ADDR_HOSTNAME_LENGTH + EEPROM_ADDR_SERVICE_AP_ENABLE_LENGTH + EEPROM_ADDR_NETWORK_IP_METHOD_LENGTH +\
                      EEPROM_ADDR_NETWORK_STATIC_IP_LENGTH + EEPROM_ADDR_NETWORK_STATIC_MASK_LENGTH + EEPROM_ADDR_NETWORK_STATIC_GATEWAY_LENGTH + \
                      EEPROM_ADDR_NETWORK_STATIC_DNS_LENGTH + EEPROM_ADDR_IMAGE_ROTATION_LENGTH + EEPROM_ADDR_TIMELAPS_ENABLE_LENGTH + \
-                     EEPROM_ADDR_EXT_SENS_ENABLE_LENGTH + EEPROM_ADDR_EXT_SENS_UNIT_LENGTH + EEPROM_ADDR_WIFI_EAP_ENABLE_LENGTH + \
+                     EEPROM_ADDR_EXT_SENS_ENABLE_LENGTH + EEPROM_ADDR_EXT_SENS_UNIT_LENGTH + \
+                     EEPROM_ADDR_PRUSALINK_IP_LENGTH + EEPROM_ADDR_PRUSALINK_KEY_LENGTH + EEPROM_ADDR_WIFI_EAP_ENABLE_LENGTH + \
                      EEPROM_ADDR_WIFI_EAP_IDENTITY_LENGTH + EEPROM_ADDR_WIFI_EAP_USERNAME_LENGTH + EEPROM_ADDR_WIFI_EAP_PASSWORD_LENGTH + \
                      EEPROM_ADDR_REFRESH_INTERVAL_U16_LENGTH + EEPROM_ADDR_STREAM_FRAMESIZE_LENGTH)    ///< how many bits do we need for eeprom memory
 

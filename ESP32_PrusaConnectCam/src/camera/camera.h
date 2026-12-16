@@ -63,6 +63,9 @@ private:
 
   bool CameraCaptureSuccess; ///< camera capture success
   bool PhotoSending;         ///< photo sending
+  uint16_t zoom;             ///< digital zoom percent (100 = 1.0x)
+  uint8_t panPos;            ///< pan position 0..100 (50 = centred) for the zoom crop window
+  uint8_t tiltPos;           ///< tilt position 0..100 (50 = centred) for the zoom crop window
   bool ReinitRequest;        ///< reinit of the camera module requested (frame size, photo quality), done by the photo task
   bool CaptureRequest;       ///< photo requested from the web (Refresh Snapshot), captured by the photo task
 
@@ -98,11 +101,18 @@ private:
   Logs *log;                                ///< pointer to Logs object
 
   void InitCameraModule();
+  void InitAutofocus();
+  void DetectFrameSizeSupported();
+  void LimitFrameSizeToSensor();
+  bool HasOv5640StyleRegisters();
+  void ApplySoftwareZoom();
+  void LoadPtzFromNvs();
+  void SavePtzToNvs();
   void ReturnFrameBufferToDriver();
-  void MegaCcmSetup();
   bool KeepPhoto();
   framesize_t GetSensorFrameSize();
   bool SetSensorStreamSize(bool);
+  void MegaCcmSetup();
 
 public:
   Camera(Configuration*, Logs*, int8_t);
@@ -111,6 +121,19 @@ public:
   void ApplyCameraCfg();
   void LoadCameraCfgFromEeprom();
   void ReinitCameraModule();
+  bool LockExposureToCurrent();
+  bool SaveSettingsPreset();
+  bool LoadSettingsPreset();
+  bool HasSettingsPreset();
+  void SetZoom(uint16_t);
+  uint16_t GetZoom();
+  uint16_t GetMaxZoom();
+  void SetPan(uint8_t);
+  void SetTilt(uint8_t);
+  void SavePanTilt();
+  uint8_t GetPan();
+  uint8_t GetTilt();
+  void ApplyZoomWindow();
   void ProcessReinitRequest();
   void SetCaptureRequest();
   void ProcessCaptureRequest();
@@ -146,6 +169,7 @@ public:
   camera_fb_t *GetPhotoFb();
   PhotoExifData_t * GetPhotoExifData();
   framesize_t TransformFrameSizeDataType(uint8_t);
+  String GetCameraName();
   void SetPhotoSending(bool);
   
   void SetFlashStatus(bool);
@@ -202,6 +226,8 @@ public:
   bool GetCameraFlashEnable();
   uint16_t GetCameraFlashTime();
   uint8_t GetCameraImageRotation();
+  bool SensorRotates180();
+  uint8_t GetExifOrientationTag();
 };
 
 extern Camera SystemCamera; ///< Camera object
