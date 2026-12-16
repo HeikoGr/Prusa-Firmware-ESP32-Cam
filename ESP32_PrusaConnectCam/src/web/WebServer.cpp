@@ -1364,6 +1364,13 @@ void Server_RestartTimerCallback(void *i_arg) {
    @return void
 */
 void Server_streamJpg(AsyncWebServerRequest* request) {
+  /* the camera has one frame buffer. A second stream waits for the frame held by the first one,
+     and its end returns the frame, which the first stream is still sending, to the camera driver */
+  if (true == SystemCamera.GetStreamStatus()) {
+    request->send(503, F("text/plain"), F("The stream is already open in another window"));
+    return;
+  }
+
   AsyncJpegStreamResponse* response = new AsyncJpegStreamResponse(&SystemCamera, &SystemLog);
   if (!response) {
     request->send(501);
