@@ -18,6 +18,27 @@ static const char *STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";             
 static const char *STREAM_PART = "Content-Type: %s\r\nContent-Length: %u\r\n\r\n";              ///< part for stream
 static const char *JPG_CONTENT_TYPE = "image/jpeg";                                           ///< content type for jpg
 
+/* running streams, for the end of one stream by /stream_stop. The web server calls the handlers and the responses in its one
+   task (async_tcp), therefore without a lock */
+static AsyncJpegStreamResponse *StreamResponses[STREAM_MAX_CLIENTS] = { NULL };
+
+/**
+ * @brief End the stream with the id from the web page. The browser (Safari) does not always close the connection of the stream
+ *
+ * @param uint32_t - id of the stream, 0 = all streams
+ * @return uint8_t - count of the ended streams
+ */
+uint8_t WebStream_RequestStop(uint32_t i_id) {
+  uint8_t ret = 0;
+  for (uint8_t i = 0; i < STREAM_MAX_CLIENTS; i++) {
+    if ((NULL != StreamResponses[i]) && ((0 == i_id) || (StreamResponses[i]->GetClientId() == i_id))) {
+      StreamResponses[i]->RequestStop();
+      ret++;
+    }
+  }
+  return ret;
+}
+
 /**
  * @brief Construct a new Async Buffer Response:: Async Buffer Response object
  * 
@@ -158,7 +179,7 @@ size_t AsyncFrameResponse::_content(uint8_t *buffer, size_t maxLen, size_t index
  * @param i_cam 
  * @param i_log 
  */
-AsyncJpegStreamResponse::AsyncJpegStreamResponse(Camera *i_cam, Logs *i_log) {
+AsyncJpegStreamResponse::AsyncJpegStreamResponse(Camera *i_cam, Logs *i_log, uint32_t i_id) {
   _callback = nullptr;
   _code = 200;
   _contentLength = 0;
@@ -166,7 +187,9 @@ AsyncJpegStreamResponse::AsyncJpegStreamResponse(Camera *i_cam, Logs *i_log) {
   _sendContentLength = false;
   _chunked = true;
   _index = 0;
-  lastAsyncRequest = (uint64_t)micros();
+  _frameId = 0;
+  _clientId = i_id;
+  _stopRequest = false;
   _jpeg = NULL;
   _jpegSize = 0;
   _jpegLen = 0;
@@ -174,6 +197,7 @@ AsyncJpegStreamResponse::AsyncJpegStreamResponse(Camera *i_cam, Logs *i_log) {
   camera = i_cam;
   log = i_log;
   _started = camera->StartStream();
+  Register(_started);
 }
 
 /**
@@ -181,10 +205,48 @@ AsyncJpegStreamResponse::AsyncJpegStreamResponse(Camera *i_cam, Logs *i_log) {
  * 
  */
 AsyncJpegStreamResponse::~AsyncJpegStreamResponse() {
+  Register(false);
   if (true == _started) {
     camera->StopStream();
   }
   heap_caps_free(_jpeg);
+}
+
+/**
+ * @brief Add the stream to the list of the running streams, or remove it
+ *
+ * @param bool - true = add, false = remove
+ */
+void AsyncJpegStreamResponse::Register(bool i_add) {
+  for (uint8_t i = 0; i < STREAM_MAX_CLIENTS; i++) {
+    if (StreamResponses[i] == this) {
+      StreamResponses[i] = NULL;
+    }
+  }
+  if (true == i_add) {
+    for (uint8_t i = 0; i < STREAM_MAX_CLIENTS; i++) {
+      if (NULL == StreamResponses[i]) {
+        StreamResponses[i] = this;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * @brief Get the id of the stream from the web page
+ *
+ * @return uint32_t - id, 0 = without id
+ */
+uint32_t AsyncJpegStreamResponse::GetClientId() const {
+  return _clientId;
+}
+
+/**
+ * @brief The web page asked to end this stream. It ends with the next data for the client
+ */
+void AsyncJpegStreamResponse::RequestStop() {
+  _stopRequest = true;
 }
 
 /**
@@ -220,12 +282,13 @@ size_t AsyncJpegStreamResponse::_fillBuffer(uint8_t *buf, size_t maxLen) {
  * @return size_t 
  */
 size_t AsyncJpegStreamResponse::_content(uint8_t *buffer, size_t maxLen, size_t index) {
-  if ((true == _started) && (true == camera->GetStreamStopRequest())) {
+  if ((true == _started) && (true == _stopRequest)) {
+    Register(false);
     camera->StopStream();
     _started = false;
   }
 
-  /* stopped by the web page, or another stream is running: end of the response */
+  /* stopped by the web page, or too many streams are running: end of the response */
   if (false == _started) {
     return 0;
   }
@@ -233,23 +296,16 @@ size_t AsyncJpegStreamResponse::_content(uint8_t *buffer, size_t maxLen, size_t 
   if (_jpegIndex == _jpegLen) {
     delay(1);
 
-    if (_jpegLen > 0) {
-      uint64_t end = (uint64_t)micros();
-      uint32_t frame_time = (end - lastAsyncRequest) / 1000;
-      camera->StreamSetFrameSize(_jpegLen / 1024);
-      camera->StreamSetFrameFps(1000.0 / ((frame_time > 0) ? frame_time : 1));
-      lastAsyncRequest = end;
-      _jpegLen = 0;
-      _jpegIndex = 0;
-    }
+    _jpegLen = 0;
+    _jpegIndex = 0;
 
     /* check space for headers */
     if (maxLen < (strlen(STREAM_BOUNDARY) + strlen(STREAM_PART) + strlen(JPG_CONTENT_TYPE) + 8)) {
       return RESPONSE_TRY_AGAIN;
     }
 
-    /* get frame */
-    if (false == camera->CaptureStream(&_jpeg, &_jpegSize, &_jpegLen)) {
+    /* get frame, shared with the other clients of the stream */
+    if (false == camera->StreamGetFrame(&_frameId, &_jpeg, &_jpegSize, &_jpegLen)) {
       _jpegLen = 0;
       log->AddEvent(LogLevel_Error, F("Stream capture frame failed"));
       return 0;

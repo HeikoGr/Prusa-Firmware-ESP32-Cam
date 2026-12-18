@@ -83,13 +83,18 @@ private:
   uint32_t PhotoMillis;                     ///< time of the last photo [ms]
   sensor_t* sensor;                         ///< sensor
   String Photo;                             ///< photo in string format
-  bool StreamOnOff;                         ///< stream on/off
-  volatile bool StreamStopRequest;          ///< end of the stream requested from the web page
+  uint8_t StreamClients;                    ///< count of the running streams (web clients), max STREAM_MAX_CLIENTS
   uint8_t StreamFrameSize;                  ///< frame size of the stream, value from the web. STREAM_FRAME_SIZE_PHOTO = same as the photo
   bool SensorStreamSize;                    ///< the sensor is set to the frame size of the stream
   bool PhotoSettle;                         ///< the frame size was changed after the stream, the exposure has to settle before the photo
   uint8_t StreamSkipFrames;                 ///< frames to skip after the change of the frame size
   SemaphoreHandle_t frameBufferSemaphore;   ///< semaphore for frame buffer
+  SemaphoreHandle_t streamSemaphore;        ///< semaphore for the shared frame of the stream (StreamJpeg)
+  uint8_t *StreamJpeg;                      ///< last frame of the stream in PSRAM, shared by all clients of the stream
+  size_t StreamJpegSize;                    ///< allocated memory for StreamJpeg
+  size_t StreamJpegLen;                     ///< length of the last frame, 0 = no frame
+  uint32_t StreamFrameId;                   ///< number of the last frame, changes with every captured frame
+  uint32_t StreamFrameMicros;               ///< micros() of the last frame, for the fps. 0 = no frame yet
   float StreamAverageFps;                   ///< stream average fps
   uint16_t StreamAverageSize;               ///< stream average size
   PhotoExifData_t PhotoExifData;            ///< photo exif data
@@ -141,16 +146,16 @@ public:
   void CapturePhoto();
   bool CaptureStream(uint8_t **, size_t *, size_t *);
   void CaptureReturnFrameBuffer();
+  bool StreamGetFrame(uint32_t *, uint8_t **, size_t *, size_t *);
   bool StartStream();
   void StopStream();
-  void SetStreamStopRequest();
-  bool GetStreamStopRequest();
   void SetStreamFrameSize(uint8_t);
   uint8_t GetStreamFrameSize();
   uint16_t GetStreamFrameSizeSupported();
   uint32_t GetPhotoId();
   uint32_t GetPhotoAge();
   bool GetStreamStatus();
+  uint8_t GetStreamClients();
   bool GetCameraCaptureSuccess();
 
   void StreamSetFrameSize(uint16_t);

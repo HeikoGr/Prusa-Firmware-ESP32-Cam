@@ -60,17 +60,25 @@ private:
   size_t _jpegLen;            ///< length of the frame, 0 = no frame
   size_t _jpegIndex;          ///< sent data of the frame
   bool _started;              ///< stream of the camera is started
+  bool _stopRequest;          ///< the web page asked to end this stream
   size_t _index;              ///< index of frame
-  uint64_t lastAsyncRequest;  ///< last async request
+  uint32_t _frameId;          ///< number of the last sent frame of the camera, see Camera::StreamGetFrame()
+  uint32_t _clientId;         ///< id of the stream from the web page (parameter id), 0 = without id
   Camera *camera;             ///< pointer to camera
   Logs *log;                  ///< pointer to logs
 
+  void Register(bool);
+
 public:
-  AsyncJpegStreamResponse(Camera *, Logs *);
+  AsyncJpegStreamResponse(Camera *, Logs *, uint32_t);
   ~AsyncJpegStreamResponse();
   bool _sourceValid() const;
   virtual size_t _fillBuffer(uint8_t *, size_t ) override;
   size_t _content(uint8_t *, size_t , size_t );
+  uint32_t GetClientId() const;
+  void RequestStop();
 };
+
+uint8_t WebStream_RequestStop(uint32_t);
 
 /* EOF */

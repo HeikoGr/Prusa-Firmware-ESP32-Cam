@@ -177,6 +177,8 @@ void Server_InitWebServer_JsonData() {
     doc_json["photo_id"] = SystemCamera.GetPhotoId();
     doc_json["photo_age"] = SystemCamera.GetPhotoAge();
     doc_json["stream"] = SystemCamera.GetStreamStatus();
+    doc_json["streams"] = SystemCamera.GetStreamClients();
+    doc_json["streams_max"] = STREAM_MAX_CLIENTS;
     doc_json["fps"] = serialized(String(SystemCamera.StreamGetFrameAverageFps(), 1));
     doc_json["sd"] = SystemLog.GetCardDetectedStatus();
     doc_json["af"] = OV5640_AfAvailable();
@@ -872,12 +874,17 @@ void Server_InitWebServer_Actions() {
     request->send(200, "text/plain", "Take Photo");
   });
 
-  /* route for the end of the stream */
+  /* route for the end of the stream, parameter id from the web page */
   server.on("/stream_stop", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /stream_stop"));
     if (Server_CheckBasicAuth(request) == false)
       return;
-    SystemCamera.SetStreamStopRequest();
+    /* parameter id: only this stream, without id all streams */
+    uint32_t id = 0;
+    if (request->hasParam("id")) {
+      id = strtoul(request->getParam("id")->value().c_str(), NULL, 10);
+    }
+    WebStream_RequestStop(id);
     request->send(200, "text/plain", "Stream stopped");
   });
 
@@ -2012,13 +2019,19 @@ void Server_RestartTimerCallback(void *i_arg) {
    @return void
 */
 void Server_streamJpg(AsyncWebServerRequest* request) {
-  /* the camera has one frame buffer, two streams would block each other */
-  if (true == SystemCamera.GetStreamStatus()) {
-    request->send(503, F("text/plain"), F("The stream is already open in another window"));
+  /* the clients share the frames of the camera, the WiFi limits the count */
+  if (SystemCamera.GetStreamClients() >= STREAM_MAX_CLIENTS) {
+    request->send(503, F("text/plain"), "The stream is already open in " + String(STREAM_MAX_CLIENTS) + " windows");
     return;
   }
 
-  AsyncJpegStreamResponse* response = new AsyncJpegStreamResponse(&SystemCamera, &SystemLog);
+  /* id of the stream from the web page, for /stream_stop */
+  uint32_t id = 0;
+  if (request->hasParam("id")) {
+    id = strtoul(request->getParam("id")->value().c_str(), NULL, 10);
+  }
+
+  AsyncJpegStreamResponse* response = new AsyncJpegStreamResponse(&SystemCamera, &SystemLog, id);
   if (!response) {
     request->send(501);
     return;

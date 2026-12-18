@@ -378,18 +378,19 @@ const ACTIONS = {
 			return;
 		}
 		await pollPhoto();
-		if (cameraStream) {
-			notify('The stream is already open in another window');
+		if (cameraStreams >= streamsMax) {
+			notify('The stream is already open in ' + cameraStreams + ' other windows, more are not possible');
 			return;
 		}
 		closePlayer();
 		streaming = true;
 		streamSeen = false;
 		streamStart = Date.now();
+		streamId = Math.floor(Math.random() * 4294967294) + 1;
 		byId('stream_btn').textContent = 'Stop stream';
 		byId('photo_label').textContent = 'Live stream:';
 		byId('photo_info').textContent = 'connecting...';
-		byId('photo').src = 'stream.mjpg?t=' + streamStart;
+		byId('photo').src = 'stream.mjpg?id=' + streamId;
 	},
 
 	/* Save button of a single text field: data-from="id of the input" */
@@ -519,7 +520,9 @@ let photoId = 0;            /* photo on the page, 0 = none */
 let streaming = false;      /* the stream is shown in place of the photo */
 let streamSeen = false;     /* the camera has confirmed the stream */
 let streamStart = 0;
-let cameraStream = false;   /* the camera sends the stream, here or in another window */
+let streamId = 0;           /* id of the own stream, stream_stop ends only this one */
+let cameraStreams = 0;      /* count of the streams of the camera, here and in other windows */
+let streamsMax = 1;         /* maximum count of the streams at the same time */
 
 /* a new photo is shown without reloading the page */
 async function pollPhoto() {
@@ -530,14 +533,16 @@ async function pollPhoto() {
 		console.log('status: timeout or error');
 		return;
 	}
-	cameraStream = status.stream;
+	cameraStreams = status.streams || 0;
+	streamsMax = status.streams_max || 1;
 	cameraStatus = status;
 	showStatus();
 	const photo = byId('photo');
 	if (streaming) {
 		if (status.stream) {
 			streamSeen = true;
-			byId('photo_info').textContent = (photo.naturalWidth ? photo.naturalWidth + 'x' + photo.naturalHeight + ', ' : '') + status.fps + ' fps';
+			byId('photo_info').textContent = (photo.naturalWidth ? photo.naturalWidth + 'x' + photo.naturalHeight + ', ' : '') + status.fps + ' fps'
+				+ ((status.streams > 1) ? ', ' + status.streams + ' windows' : '');
 		} else if (streamSeen || Date.now() - streamStart > 10000) {
 			stopStream(false);   /* e.g. restart of the camera, the browser does not report the end of the stream */
 		}
@@ -556,7 +561,7 @@ function stopStream(request) {
 	byId('stream_btn').textContent = 'Start stream';
 	byId('photo').src = 'saved-photo.jpg?t=' + Date.now();
 	if (request) {
-		getText('stream_stop').catch(() => {});   /* Safari does not close the stream with the new address of the image */
+		getText('stream_stop?id=' + streamId).catch(() => {});   /* Safari does not close the stream with the new address of the image */
 	}
 	pollPhoto();
 }

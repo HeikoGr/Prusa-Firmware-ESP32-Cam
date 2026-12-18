@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.52"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.53"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -215,6 +215,7 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define FRAME_SIZE_VALUE_MAX        10                      ///< highest frame size value from the web (Camera::TransformFrameSizeDataType()). 0 - 8 same as upstream, 9 - 2048x1536, 10 - 2560x1920
 #define STREAM_FRAME_SIZE_PHOTO     255                     ///< frame size of the stream: same as the photo
 #define STREAM_PHOTO_SETTLE_TIME    600                     ///< photo during the stream with another resolution: time for the exposure after the change of the resolution [ms]
+#define STREAM_MAX_CLIENTS          3                       ///< maximum count of the stream clients at the same time. They share the frames, the WiFi limits the frame rate
 #define CAMERA_EXIF_ROTATION_STREAM false                   ///< enable camera exif rotation for stream
 #define CAMERA_ROTATE_180_IN_SENSOR true                    ///< do "Image rotation 180 deg" with sensor mirror+flip (stream + AVI right way up), not EXIF
 

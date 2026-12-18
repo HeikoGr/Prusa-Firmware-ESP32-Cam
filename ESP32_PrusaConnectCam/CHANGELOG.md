@@ -17,6 +17,18 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.53 — 2026-12-18
+
+Compiled. Not tested on hardware yet.
+
+### Changed
+- Up to three clients can open the stream at the same time
+  (`STREAM_MAX_CLIENTS` in `mcu_cfg.h`). The camera captures each frame once,
+  the clients share it; a slow client skips frames. The frame rate shown is the
+  rate of the camera.
+- `/stream.mjpg?id=N` and `/stream_stop?id=N` end only the own stream, without
+  `id` all streams end. `/status` reports `streams` and `streams_max`.
+
 ## 1.1.4-xiao-ov5640.52 — 2026-12-16
 
 Compiled, web interface tested with a simulated camera. Not tested on hardware yet.

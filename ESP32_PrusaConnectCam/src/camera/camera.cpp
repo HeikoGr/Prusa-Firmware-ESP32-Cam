@@ -35,17 +35,22 @@ Camera::Camera(Configuration* i_conf, Logs* i_log, int8_t i_FlashPin) {
   log = i_log;
 
   CameraFlashPin = i_FlashPin;
-  StreamOnOff = false;
+  StreamClients = 0;
   FrameBufferHeld = false;
   MegaCcmSensor = false;
   FrameSizeSupported = 0x7FF;  /* all frame sizes from the web, until the sensor is detected */
   frameBufferSemaphore = xSemaphoreCreateMutex();
+  streamSemaphore = xSemaphoreCreateMutex();
+  StreamJpeg = NULL;
+  StreamJpegSize = 0;
+  StreamJpegLen = 0;
+  StreamFrameId = 0;
+  StreamFrameMicros = 0;
 
   StreamFrameSize = STREAM_FRAME_SIZE_PHOTO;
   SensorStreamSize = false;
   PhotoSettle = false;
   StreamSkipFrames = 0;
-  StreamStopRequest = false;
   StreamAverageFps = 0.0;
   StreamAverageSize = 0;
   memset(&PhotoFb, 0, sizeof(PhotoFb));
@@ -1195,7 +1200,7 @@ void Camera::CapturePhoto() {
   }
 
   /* the stream waits for the semaphore. With another resolution of the stream, the sensor is set to the resolution of the photo for a moment */
-  const bool streaming = StreamOnOff;
+  const bool streaming = (StreamClients > 0);
   bool captured = false;
   ReturnFrameBufferToDriver();
   if ((true == SetSensorStreamSize(false)) || (true == PhotoSettle)) {
@@ -1429,57 +1434,113 @@ void Camera::ReturnFrameBufferToDriver() {
 }
 
 /**
-   @brief Start the stream. Not possible when another stream runs, the camera has one frame buffer
+   @brief Frame for one client of the stream. All clients share the captured frames: a new frame is captured only when the client
+          has sent the last one already, otherwise the client gets a copy of the last frame. A slow client skips frames, and the
+          camera captures each frame only once, also with several clients
+   @param uint32_t * - number of the last frame of the client (0 = none yet), set to the number of the copied frame
+   @param uint8_t ** - buffer of the client in PSRAM, allocated or enlarged here. The caller releases it with heap_caps_free()
+   @param size_t * - size of the buffer of the client
+   @param size_t * - length of the frame
+   @return bool - true = frame copied, false = capture failed or no memory
+*/
+bool Camera::StreamGetFrame(uint32_t *io_id, uint8_t **io_buf, size_t *io_size, size_t *o_len) {
+  xSemaphoreTake(streamSemaphore, portMAX_DELAY);
+  bool ret = true;
+  if ((0 == StreamJpegLen) || (*io_id == StreamFrameId)) {
+    ret = CaptureStream(&StreamJpeg, &StreamJpegSize, &StreamJpegLen);
+    if (true == ret) {
+      StreamFrameId++;
+      /* frame rate and size of the camera, a slow client gets less frames */
+      const uint32_t now = (uint32_t)micros();
+      if (0 != StreamFrameMicros) {
+        const uint32_t frame_time = now - StreamFrameMicros;
+        StreamSetFrameFps(1000000.0 / ((frame_time > 0) ? frame_time : 1));
+      }
+      StreamFrameMicros = (0 != now) ? now : 1;
+      StreamSetFrameSize(StreamJpegLen / 1024);
+    } else {
+      StreamJpegLen = 0;
+    }
+  }
+
+  if (true == ret) {
+    /* 25 % reserve, the size of the JPEG changes with the scene */
+    if (*io_size < StreamJpegLen) {
+      heap_caps_free(*io_buf);
+      *io_size = StreamJpegLen + (StreamJpegLen / 4);
+      *io_buf = (uint8_t *)heap_caps_malloc(*io_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (NULL != *io_buf) {
+      memcpy(*io_buf, StreamJpeg, StreamJpegLen);
+      *o_len = StreamJpegLen;
+      *io_id = StreamFrameId;
+    } else {
+      *io_size = 0;
+      ret = false;
+      log->AddEvent(LogLevel_Error, F("Failed to allocate memory for the stream client"));
+    }
+  }
+  xSemaphoreGive(streamSemaphore);
+  return ret;
+}
+
+/**
+   @brief Start the stream for one more client. The first client switches the sensor to the frame size of the stream
    @param none
-   @return bool - true = stream started
+   @return bool - true = stream started, false = STREAM_MAX_CLIENTS clients run already
 */
 bool Camera::StartStream() {
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
-  bool ret = (false == StreamOnOff);
+  const bool ret = (StreamClients < STREAM_MAX_CLIENTS);
   if (true == ret) {
-    StreamStopRequest = false;
-    StreamOnOff = true;
-    ReturnFrameBufferToDriver();
-    StreamSkipFrames = (true == SetSensorStreamSize(true)) ? 2 : 0;
+    StreamClients++;
+    if (1 == StreamClients) {
+      ReturnFrameBufferToDriver();
+      StreamSkipFrames = (true == SetSensorStreamSize(true)) ? 2 : 0;
+    }
   }
+  const uint8_t clients = StreamClients;
   xSemaphoreGive(frameBufferSemaphore);
+
   if (true == ret) {
-    log->AddEvent(LogLevel_Info, F("Camera video stream: on"));
+    log->AddEvent(LogLevel_Info, F("Camera video stream: on, clients: "), String(clients));
+  } else {
+    log->AddEvent(LogLevel_Warning, F("Camera video stream: too many clients: "), String(clients));
   }
   return ret;
 }
 
 /**
-   @brief Stop the stream and request a new photo
+   @brief Stop the stream for one client. The last client switches the sensor back to the frame size of the photo and requests a new photo
    @param none
    @return none
 */
 void Camera::StopStream() {
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
-  StreamOnOff = false;
-  ReturnFrameBufferToDriver();
-  PhotoSettle = SetSensorStreamSize(false);
-  CaptureRequest = true;
+  if (StreamClients > 0) {
+    StreamClients--;
+  }
+  const uint8_t clients = StreamClients;
+  if (0 == clients) {
+    ReturnFrameBufferToDriver();
+    PhotoSettle = SetSensorStreamSize(false);
+    CaptureRequest = true;
+  }
   xSemaphoreGive(frameBufferSemaphore);
-  log->AddEvent(LogLevel_Info, F("Camera video stream: off"));
-}
 
-/**
-   @brief End the stream on request of the web page. Safari does not close the connection when the page shows another image
-   @param none
-   @return none
-*/
-void Camera::SetStreamStopRequest() {
-  StreamStopRequest = true;
-}
-
-/**
-   @brief Get request for the end of the stream
-   @param none
-   @return bool - true = end the stream
-*/
-bool Camera::GetStreamStopRequest() {
-  return StreamStopRequest;
+  if (0 == clients) {
+    /* the shared frame is not needed anymore. A new client captures a new frame */
+    xSemaphoreTake(streamSemaphore, portMAX_DELAY);
+    heap_caps_free(StreamJpeg);
+    StreamJpeg = NULL;
+    StreamJpegSize = 0;
+    StreamJpegLen = 0;
+    StreamFrameMicros = 0;
+    xSemaphoreGive(streamSemaphore);
+    log->AddEvent(LogLevel_Info, F("Camera video stream: off"));
+  } else {
+    log->AddEvent(LogLevel_Info, F("Camera video stream: client stopped, clients: "), String(clients));
+  }
 }
 
 /**
@@ -1545,7 +1606,7 @@ void Camera::SetStreamFrameSize(uint8_t i_data) {
   ReturnFrameBufferToDriver();
   SetSensorStreamSize(false);
   StreamFrameSize = i_data;
-  if (true == StreamOnOff) {
+  if (StreamClients > 0) {
     SetSensorStreamSize(true);
     StreamSkipFrames = 2;
   }
@@ -1635,7 +1696,16 @@ uint32_t Camera::GetPhotoAge() {
    @return bool - true = on, false = off
 */
 bool Camera::GetStreamStatus() {
-  return StreamOnOff;
+  return (StreamClients > 0);
+}
+
+/**
+   @brief Get the count of the running streams (clients of the live view)
+   @param none
+   @return uint8_t - count of the clients
+*/
+uint8_t Camera::GetStreamClients() {
+  return StreamClients;
 }
 
 bool Camera::GetCameraCaptureSuccess() {

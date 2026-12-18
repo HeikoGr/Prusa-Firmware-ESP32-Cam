@@ -311,7 +311,7 @@ The camera offers a web API, allowing several operations to be performed through
 <a name="stream"></a>
 ## Video stream 
 
-The video stream is available at **http://IP/stream.mjpg**. The web page shows it with **Start stream** in place of the photo. Only one stream can run at a time. Its resolution is set in the **Camera** tab (**Stream resolution**), a smaller one runs smoother. Photos keep the photo resolution; if the two differ, the stream pauses for about a second for each photo.
+The video stream is available at **http://IP/stream.mjpg**. The web page shows it with **Start stream** in place of the photo. Up to three streams can run at the same time, e.g. in several browser windows. They share the frames of the camera, so each one gets at most the frame rate of the camera; over a weak WiFi connection each additional stream makes all of them slower. Its resolution is set in the **Camera** tab (**Stream resolution**), a smaller one runs smoother. Photos keep the photo resolution; if the two differ, the stream pauses for about a second for each photo.
 
 <a name="man_focus"></a>
 ## Manual camera focus
