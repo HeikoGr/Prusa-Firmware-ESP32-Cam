@@ -19,22 +19,31 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ## 1.1.4-xiao-ov5640.54 — 2026-12-18
 
-Compiled. Not tested on hardware yet.
+Tested on the XIAO ESP32-S3 Sense with OV5640: live video in the Prusa app over WiFi and over mobile data.
 
 ### Added
 - **Live video in Prusa Connect and the Prusa app** (WebRTC, H.264), only in the new ESP-IDF build (`idf/`, see
   `idf/README.md`). The camera reports the feature `WebRtc`, answers the WebRTC request with its offer and sends
-  320×240 with 12 fps (software encoder esp_h264, libpeer). One viewer at a time.
+  320×240 with 12 fps (software encoder esp_h264, about 50 ms per frame, 100–150 kbit/s; libpeer). One viewer at a time.
+- Over mobile data the connection runs over the TURN relay of the app. The camera checks all candidate pairs in
+  parallel (one check every 20 ms) and answers a check of the app on its path at once. If the app sends no relay
+  candidate with its first request, its second request (after about 20 s) connects.
 - During the live video the sensor runs in YUV 320×240. The photo for Prusa Connect, the MJPEG stream and the photos
   on the SD card are 320×240 in this time (software JPEG); the timelapse video skips them. Afterwards the camera returns
-  to the configured resolution and takes a new photo.
-- `/status`: state of the live video under `webrtc`.
+  to the configured resolution and takes a new photo. The switch takes about 1 s each way and starts with the request.
+- `/status`: state of the live video under `webrtc` (state, fps, kbit/s, encoder time, free internal RAM).
 - ESP-IDF build: a new firmware is marked as valid only after 60 s with WiFi; before, a restart returns to the previous
   firmware.
 
 ### Changed
+- OV5640 autofocus firmware: loaded with I2C burst writes, 0.13 s instead of about 4.5 s (also at boot).
+- A photo in progress skips its exposure settling when a live video request arrives.
 - `SOCKETIO_ENCODE_BUFFER_SIZE` 4096 (the offer is about 1 KB).
 - The arduino-cli build is unchanged (without WebRTC).
+
+### Fixed (libpeer, `idf/components/libpeer`)
+- Video packets are no longer lost when the WiFi TX queue is full (wait 1 ms and send again).
+- STUN checks use random transaction ids; `addr_equal()` compares the addresses (it was a stub).
 
 ## 1.1.4-xiao-ov5640.53 — 2026-12-18
 
