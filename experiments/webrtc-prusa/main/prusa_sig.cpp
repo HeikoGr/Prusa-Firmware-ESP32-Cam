@@ -39,6 +39,7 @@ static const char *TAG = "prusa";
 #define SIG_ENCODE_SIZE       (12 * 1024)     /* encoded protobuf: the offer SDP is about 1.5 KB */
 #define SIG_SDP_MAX           8192
 #define SIG_CANDIDATE_MAX     512
+#define SIG_STUN_MAX          1     /* the Google STUN servers have the same address: one is enough, a missing answer costs 2 s */
 #define SIG_REQUEST_ID_MAX    64
 #define SIG_TOKEN_MAX         48
 #define SIG_FINGERPRINT_MAX   96
@@ -357,7 +358,8 @@ static bool decode_endpoint(pb_istream_t *stream, const pb_field_t *field, void 
         return false;
     }
     if (camera_protocol_SchemeType_SCHEME_TYPE_STUN == ep.scheme_type) {
-        if ((ice->count < APP_ICE_SERVERS_MAX) && ('\0' != address[0]) && (ep.port > 0) &&
+        /* 5349 is the TLS port (STUN over TLS): no answer over UDP, 2 s waiting time each in libpeer (SIG_STUN_MAX) */
+        if ((ice->count < SIG_STUN_MAX) && ('\0' != address[0]) && (ep.port > 0) && (5349 != ep.port) &&
             (camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_TCP != ep.transport_protocol) &&
             (camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_TLS != ep.transport_protocol)) {
             snprintf(ice->servers[ice->count].urls, APP_ICE_URL_MAX, "stun:%s:%" PRIu32, address, ep.port);
