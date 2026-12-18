@@ -206,6 +206,7 @@ void Server_InitWebServer_JsonData() {
     webrtc["enc_ms"] = serialized(String(rtc.EncodeMs, 1));
     webrtc["frames"] = rtc.Frames;
     webrtc["send_errors"] = rtc.SendErrors;
+    webrtc["ipv6_test"] = WebRtc_Ipv6SelfTestResult();
     webrtc["free_internal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     webrtc["min_free_internal"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
 #endif

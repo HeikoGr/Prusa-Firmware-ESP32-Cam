@@ -29,6 +29,13 @@ extern "C" {
 #include "esp_h264_alloc.h"
 }
 #include "peer.h"
+#include "lwip/sockets.h"
+#include "lwip/netdb.h"
+#include "esp_random.h"
+extern "C" {
+#include "address.h"
+#include "ports.h"
+}
 
 #include "../logging/log.h"
 #include "../camera/camera.h"
@@ -499,7 +506,187 @@ void WebRtc_GetStatus(WebRtcStatus_t *o_status) {
   o_status->SendErrors = StSendErrors;
 }
 
+/* ---------- IPv6 self test ----------
+   Does IPv6 work to the internet and back? A STUN binding request over IPv6 to a public STUN server, twice:
+   - from the address of the IPv6 host candidate of the offer (bound to it): the answer proves that the router lets the
+     answer of a packet of this address in (the same as an ICE check of the camera to the viewer)
+   - unbound, like the socket of libpeer: lwIP selects the source address. Another public address than the candidate
+     means that the checks of the camera leave with another address than the one the viewer gets in the offer
+   Runs once after the first global IPv6 address (and again after a new one, at most every minute). Result in /status */
+
+#define IPV6_TEST_STACK     4096
+#define IPV6_TEST_ATTEMPTS  3
+#define IPV6_TEST_WAIT_MS   1000
+
+static const char *const Ipv6TestServers[][2] = {{"stun.l.google.com", "19302"}, {"stun.cloudflare.com", "3478"}};
+static const char *volatile Ipv6TestResult = "not run";  ///< static string, for /status
+static volatile bool Ipv6TestRunning = false;
+static volatile int64_t Ipv6TestLastUs = 0;
+
+/**
+ * @brief One STUN binding request over IPv6
+ * @param const struct sockaddr_in6 * - STUN server
+ * @param const struct in6_addr * - source address, NULL = unbound (lwIP selects it)
+ * @param struct in6_addr * - output: public address of the answer (XOR-MAPPED-ADDRESS)
+ * @param int * - output: errno of sendto, 0 = sent
+ * @return int - time of the answer [ms], -1 = no answer
+ */
+static int WebRtc_Ipv6StunQuery(const struct sockaddr_in6 *i_server, const struct in6_addr *i_src, struct in6_addr *o_mapped, int *o_errno) {
+  *o_errno = 0;
+  const int fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+  if (fd < 0) {
+    *o_errno = errno;
+    return -1;
+  }
+  if (NULL != i_src) {
+    struct sockaddr_in6 local = {};
+    local.sin6_family = AF_INET6;
+    local.sin6_addr = *i_src;
+    if (0 != bind(fd, (struct sockaddr *)&local, sizeof(local))) {
+      *o_errno = errno;
+      close(fd);
+      return -1;
+    }
+  }
+  struct timeval tv = {0, IPV6_TEST_WAIT_MS * 1000};
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+  uint8_t req[20] = {0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42};
+  esp_fill_random(req + 8, 12);
+  int ret = -1;
+  for (int attempt = 0; (attempt < IPV6_TEST_ATTEMPTS) && (ret < 0); attempt++) {
+    const int64_t start = esp_timer_get_time();
+    if (sendto(fd, req, sizeof(req), 0, (const struct sockaddr *)i_server, sizeof(*i_server)) != (int)sizeof(req)) {
+      *o_errno = errno;
+      vTaskDelay(pdMS_TO_TICKS(IPV6_TEST_WAIT_MS));
+      continue;
+    }
+    *o_errno = 0;
+    uint8_t buf[256];
+    int len;
+    while ((len = recv(fd, buf, sizeof(buf), 0)) >= 20) {
+      /* binding success response of this request */
+      if ((buf[0] != 0x01) || (buf[1] != 0x01) || (0 != memcmp(buf + 4, req + 4, 16))) {
+        continue;
+      }
+      int total = ((buf[2] << 8) | buf[3]) + 20;
+      if (total > len) {
+        total = len;
+      }
+      for (int pos = 20; pos + 4 <= total;) {
+        const int at = (buf[pos] << 8) | buf[pos + 1];
+        const int al = (buf[pos + 2] << 8) | buf[pos + 3];
+        if (pos + 4 + al > total) {
+          break;
+        }
+        if ((0x0020 == at) && (al >= 20) && (0x02 == buf[pos + 5])) {
+          uint8_t *a = (uint8_t *)o_mapped;
+          for (int i = 0; i < 16; i++) {
+            a[i] = buf[pos + 8 + i] ^ req[4 + i]; /* magic cookie + transaction id */
+          }
+          ret = (int)((esp_timer_get_time() - start) / 1000);
+        }
+        pos += 4 + ((al + 3) & ~3);
+      }
+      if (ret >= 0) {
+        break;
+      }
+    }
+  }
+  close(fd);
+  return ret;
+}
+
+static void WebRtc_Ipv6TestTask(void *) {
+  /* the WiFi start (Socket.IO, NTP, Prusa Connect) first */
+  vTaskDelay(pdMS_TO_TICKS(3000));
+  Address host = {};
+  host.family = AF_INET6;
+  if (0 == ports_get_host_addr(&host, NULL)) {
+    Ipv6TestResult = "no global address";
+    SystemLog.AddEvent(LogLevel_Warning, F("IPv6 self test: no global IPv6 address"));
+  } else {
+    /* STUN server with an IPv6 address */
+    struct sockaddr_in6 server = {};
+    const char *server_name = NULL;
+    for (size_t i = 0; (i < sizeof(Ipv6TestServers) / sizeof(Ipv6TestServers[0])) && (NULL == server_name); i++) {
+      struct addrinfo hints = {};
+      hints.ai_family = AF_INET6;
+      hints.ai_socktype = SOCK_DGRAM;
+      struct addrinfo *res = NULL;
+      if ((0 == getaddrinfo(Ipv6TestServers[i][0], Ipv6TestServers[i][1], &hints, &res)) && (NULL != res)) {
+        memcpy(&server, res->ai_addr, sizeof(server));
+        server_name = Ipv6TestServers[i][0];
+      }
+      if (NULL != res) {
+        freeaddrinfo(res);
+      }
+    }
+
+    if (NULL == server_name) {
+      Ipv6TestResult = "DNS: no IPv6 address of the STUN server";
+      SystemLog.AddEvent(LogLevel_Warning, F("IPv6 self test: DNS gives no IPv6 address of the STUN servers"));
+    } else {
+      struct in6_addr mapped_bound = {}, mapped_any = {};
+      int err_bound = 0, err_any = 0;
+      const int ms_bound = WebRtc_Ipv6StunQuery(&server, &host.sin6.sin6_addr, &mapped_bound, &err_bound);
+      const int ms_any = WebRtc_Ipv6StunQuery(&server, NULL, &mapped_any, &err_any);
+      const bool same_bound = (ms_bound >= 0) && (0 == memcmp(&mapped_bound, &host.sin6.sin6_addr, 16));
+      const bool same_any = (ms_any >= 0) && (0 == memcmp(&mapped_any, &host.sin6.sin6_addr, 16));
+
+      String msg = String("IPv6 self test (") + server_name + "): candidate address ";
+      msg += (ms_bound >= 0) ? ("answered after " + String(ms_bound) + " ms" + (same_bound ? "" : ", public address differs (NAT66?)"))
+                             : ((0 != err_bound) ? ("send error " + String(err_bound)) : String("no answer"));
+      msg += "; unbound like libpeer ";
+      msg += (ms_any >= 0) ? ("answered after " + String(ms_any) + " ms, " + (same_any ? "same address" : "OTHER source address than the candidate"))
+                           : ((0 != err_any) ? ("send error " + String(err_any)) : String("no answer"));
+
+      if ((ms_bound >= 0) && (true == same_bound) && (true == same_any)) {
+        Ipv6TestResult = "ok";
+        SystemLog.AddEvent(LogLevel_Info, msg);
+      } else {
+        if ((ms_bound < 0) && (ms_any < 0)) {
+          Ipv6TestResult = ((0 != err_bound) || (0 != err_any)) ? "send error (no IPv6 route?)" : "no answer (router/firewall?)";
+        } else if ((ms_any >= 0) && (false == same_any)) {
+          Ipv6TestResult = "other source address than the candidate";
+        } else {
+          Ipv6TestResult = "partly (see log)";
+        }
+        SystemLog.AddEvent(LogLevel_Warning, msg);
+      }
+    }
+  }
+  Ipv6TestLastUs = esp_timer_get_time();
+  Ipv6TestRunning = false;
+  vTaskDelete(NULL);
+}
+
+/**
+ * @brief Start the IPv6 self test (WiFi event of an IPv6 address). Ignored while it runs or within a minute of the last one
+ */
+void WebRtc_Ipv6SelfTestStart() {
+  if ((true == Ipv6TestRunning) || ((0 != Ipv6TestLastUs) && ((esp_timer_get_time() - Ipv6TestLastUs) < 60000000LL))) {
+    return;
+  }
+  Ipv6TestRunning = true;
+  Ipv6TestResult = "running";
+  if (pdPASS != xTaskCreate(WebRtc_Ipv6TestTask, "Ipv6Test", IPV6_TEST_STACK, NULL, 1, NULL)) {
+    Ipv6TestRunning = false;
+    Ipv6TestResult = "no memory for the test";
+  }
+}
+
+const char *WebRtc_Ipv6SelfTestResult() {
+  return Ipv6TestResult;
+}
+
 #else
+
+void WebRtc_Ipv6SelfTestStart() {
+}
+const char *WebRtc_Ipv6SelfTestResult() {
+  return "off";
+}
 
 bool WebRtc_Offer(const char *const *, int, const char *, const char *, const char *, char *, size_t) {
   return false;

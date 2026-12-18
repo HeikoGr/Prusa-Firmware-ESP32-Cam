@@ -10,6 +10,7 @@
 */
 
 #include "wifi_mngt.h"
+#include "../webrtc/webrtc.h"
 
 WiFiMngt SystemWifiMngt(&SystemConfig, &SystemLog, &SystemCamera);
 
@@ -1365,6 +1366,12 @@ void WiFiMngt_WiFiEvent(WiFiEvent_t event) {
     case ARDUINO_EVENT_WIFI_AP_GOT_IP6:           SystemLog.AddEvent(LogLevel_Info, F("AP IPv6 is preferred"), true, false); break;
     case ARDUINO_EVENT_WIFI_STA_GOT_IP6:
       SystemLog.AddEvent(LogLevel_Info, (WiFi.STA.globalIPv6() != IN6ADDR_ANY) ? F("STA IPv6: global address") : F("STA IPv6: link-local address"), true, false);
+#if (true == WEBRTC_ENABLE)
+      /* the global address is valid (after the duplicate address detection): the task tests it a few seconds later */
+      if (WiFi.STA.globalIPv6() != IN6ADDR_ANY) {
+        WebRtc_Ipv6SelfTestStart();
+      }
+#endif
       break;
     default:                                      SystemLog.AddEvent(LogLevel_Info, F("Unknown event"), true, false); break;
   }
