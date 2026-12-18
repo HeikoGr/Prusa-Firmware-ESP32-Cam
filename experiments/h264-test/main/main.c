@@ -32,11 +32,12 @@
 #include "esp_camera.h"
 #include "esp_h264_enc_single_sw.h"
 #include "esp_h264_alloc.h"
+#include "esp_pthread.h"
 
 static const char *TAG = "h264test";
 
 /* ---------- configuration ---------- */
-#define TEST_SECONDS        20                 /* duration of one test [s] */
+#define TEST_SECONDS        15                 /* duration of one test [s] */
 #define CAPTURE_MAX         (768 * 1024)       /* H.264 stream kept for the download, for each test [B] */
 #define WIFI_TIMEOUT_MS     60000              /* without WiFi: reboot = back to the previous firmware */
 #define AUTO_REBOOT_MS      (30 * 60 * 1000)   /* reboot after 30 min = back to the previous firmware */
@@ -72,6 +73,9 @@ typedef struct {
     uint16_t height;
     esp_h264_raw_format_t format;
     uint32_t bitrate;           /* [bit/s] */
+    int threads;                /* openh264 threads */
+    int slices;                 /* slices per frame */
+    bool aq;                    /* adaptive quantization */
     /* results */
     bool done;
     char error[64];
@@ -87,15 +91,19 @@ typedef struct {
     bool in_psram;              /* input buffer of the encoder in PSRAM */
     size_t min_free_internal;
     size_t min_free_psram;
+    size_t largest_internal;    /* largest free block of the internal RAM before the encoder */
     uint8_t *capture;           /* H.264 Annex B stream, the first CAPTURE_MAX B */
     size_t capture_len;
 } test_t;
 
 static test_t tests[] = {
-    { .name = "320x240 YUYV", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 300000 },
-    { .name = "320x240 I420", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000 },
-    { .name = "640x480 YUYV", .frame_size = FRAMESIZE_VGA, .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 600000 },
-    { .name = "640x480 I420", .frame_size = FRAMESIZE_VGA, .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000 },
+    { .name = "QVGA I420 1T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 1, .slices = 1, .aq = true },
+    { .name = "QVGA I420 1T-AQ", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 1, .slices = 1, .aq = false },
+    { .name = "QVGA I420 2T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 2, .slices = 2, .aq = false },
+    { .name = "QVGA YUYV 2T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 300000, .threads = 2, .slices = 2, .aq = false },
+    { .name = "HVGA I420 2T",    .frame_size = FRAMESIZE_HVGA, .width = 480, .height = 320, .format = ESP_H264_RAW_FMT_I420, .bitrate = 450000, .threads = 2, .slices = 2, .aq = false },
+    { .name = "VGA I420 2T",     .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000, .threads = 2, .slices = 2, .aq = false },
+    { .name = "VGA I420 1T",     .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000, .threads = 1, .slices = 1, .aq = false },
 };
 #define TEST_COUNT (sizeof(tests) / sizeof(tests[0]))
 
@@ -103,6 +111,37 @@ static volatile int current_test = -1;   /* -1 = not started, TEST_COUNT = all d
 static char ip_text[20] = "";
 static EventGroupHandle_t wifi_events;
 #define WIFI_CONNECTED_BIT BIT0
+
+/* ---------- log for the web page ---------- */
+
+#define LOG_BUF_SIZE (16 * 1024)
+static char *log_buf;
+static size_t log_len;
+static portMUX_TYPE log_mux = portMUX_INITIALIZER_UNLOCKED;
+static vprintf_like_t log_prev;
+
+static int log_vprintf(const char *fmt, va_list args)
+{
+    char line[256];
+    va_list copy;
+    va_copy(copy, args);
+    int n = vsnprintf(line, sizeof(line), fmt, copy);
+    va_end(copy);
+    if ((NULL != log_buf) && (n > 0)) {
+        size_t len = ((size_t)n < sizeof(line)) ? (size_t)n : (sizeof(line) - 1);
+        taskENTER_CRITICAL(&log_mux);
+        if ((log_len + len) >= LOG_BUF_SIZE) {
+            /* keep the second half */
+            size_t keep = LOG_BUF_SIZE / 2;
+            memmove(log_buf, &log_buf[log_len - keep], keep);
+            log_len = keep;
+        }
+        memcpy(&log_buf[log_len], line, len);
+        log_len += len;
+        taskEXIT_CRITICAL(&log_mux);
+    }
+    return log_prev(fmt, args);
+}
 
 /* ---------- WiFi ---------- */
 
@@ -209,7 +248,8 @@ static esp_err_t root_handler(httpd_req_t *req)
     size_t pos = 0;
     const esp_app_desc_t *app = esp_app_get_description();
     append(buf, size, &pos, "H.264 test, ESP-IDF %s, %s %s\n", app->idf_ver, app->date, app->time);
-    append(buf, size, &pos, "CPU 240 MHz, encoder: esp_h264 software (openh264), target %d fps, GOP %d\n", ENC_FPS, ENC_GOP);
+    append(buf, size, &pos, "CPU 240 MHz, caches I %d KB / D %d KB, line %d B, encoder: esp_h264 software (openh264), target %d fps, GOP %d\n",
+           CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE / 1024, CONFIG_ESP32S3_DATA_CACHE_SIZE / 1024, CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, ENC_FPS, ENC_GOP);
     append(buf, size, &pos, "uptime %" PRIu64 " s, free internal %u B, free PSRAM %u B\n",
            esp_timer_get_time() / 1000000ULL, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     if (current_test < 0) {
@@ -220,26 +260,27 @@ static esp_err_t root_handler(httpd_req_t *req)
         append(buf, size, &pos, "state: done. /reboot returns to the previous firmware (automatic after 30 min)\n\n");
     }
 
-    append(buf, size, &pos, "%-14s %8s %8s %9s %9s %9s %9s %8s %5s %6s %10s %10s\n",
-           "test", "cam fps", "enc fps", "capt ms", "conv ms", "enc ms", "enc max", "kbit/s", "IDR", "PSRAM", "min int", "min PSRAM");
+    append(buf, size, &pos, "%-16s %7s %7s %8s %8s %8s %8s %8s %7s %5s %6s %9s %9s\n",
+           "test", "cam fps", "fps", "enc-only", "capt ms", "conv ms", "enc ms", "enc max", "kbit/s", "IDR", "PSRAM", "min int", "min PSRAM");
     for (int i = 0; i < (int)TEST_COUNT; i++) {
         test_t *t = &tests[i];
         if (('\0' != t->error[0])) {
-            append(buf, size, &pos, "%-14s error: %s\n", t->name, t->error);
+            append(buf, size, &pos, "%-16s error: %s (largest internal block %u B)\n", t->name, t->error, (unsigned)t->largest_internal);
             continue;
         }
         if ((0 == t->frames) || (0 == t->time_us)) {
-            append(buf, size, &pos, "%-14s -\n", t->name);
+            append(buf, size, &pos, "%-16s -\n", t->name);
             continue;
         }
         float secs = t->time_us / 1e6f;
-        append(buf, size, &pos, "%-14s %8.1f %8.2f %9.1f %9.1f %9.1f %9.1f %8.0f %5" PRIu32 " %6s %10u %10u%s\n",
-               t->name, t->camera_fps, t->frames / secs,
+        append(buf, size, &pos, "%-16s %7.1f %7.2f %8.2f %8.1f %8.1f %8.1f %8.1f %7.0f %5" PRIu32 " %6s %9u %9u%s\n",
+               t->name, t->camera_fps, t->frames / secs, 1e6f * t->frames / (float)t->encode_us,
                t->capture_us / 1000.0f / t->frames, t->convert_us / 1000.0f / t->frames, t->encode_us / 1000.0f / t->frames,
                t->encode_max_us / 1000.0f, (t->bytes * 8.0f / 1000.0f) / secs, t->idr_frames, t->in_psram ? "yes" : "no",
                (unsigned)t->min_free_internal, (unsigned)t->min_free_psram, t->done ? "" : " (running)");
     }
-    append(buf, size, &pos, "\ncam fps: camera alone. enc fps: camera + conversion + encoder, without a limit. ms: average for each frame\n");
+    append(buf, size, &pos, "\ncam fps: camera alone. fps: camera + conversion + encoder. enc-only: 1000 / enc ms, the encoder without waiting for the camera\n"
+           "1T/2T: openh264 threads (2T with 2 slices), -AQ / 2T: adaptive quantization off. ms: average for each frame. Log: /log\n");
     append(buf, size, &pos, "streams: /h264?n=0..%d (H.264 Annex B, the first %d KB)\n", (int)TEST_COUNT - 1, CAPTURE_MAX / 1024);
 
     httpd_resp_set_type(req, "text/plain");
@@ -261,6 +302,12 @@ static esp_err_t h264_handler(httpd_req_t *req)
     }
     httpd_resp_set_type(req, "video/h264");
     return httpd_resp_send(req, (const char *)tests[n].capture, tests[n].capture_len);
+}
+
+static esp_err_t log_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_send(req, (NULL != log_buf) ? log_buf : "", (NULL != log_buf) ? log_len : 0);
 }
 
 static void reboot_task(void *arg)
@@ -290,6 +337,7 @@ static void web_start(void)
         { .uri = "/",       .method = HTTP_GET, .handler = root_handler },
         { .uri = "/h264",   .method = HTTP_GET, .handler = h264_handler },
         { .uri = "/reboot", .method = HTTP_GET, .handler = reboot_handler },
+        { .uri = "/log",    .method = HTTP_GET, .handler = log_handler },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(server, &uris[i]);
@@ -418,7 +466,7 @@ static void run_test(test_t *t)
     in_frame.raw_data.len = (uint32_t)(t->width * t->height * ESP_H264_GET_BPP_BY_PIC_TYPE(t->format));
     uint32_t in_len = in_frame.raw_data.len;
     in_frame.raw_data.buffer = NULL;
-    if ((in_len + 96 * 1024) < heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)) {
+    if ((in_len + 64 * 1024) < heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)) {
         in_frame.raw_data.buffer = esp_h264_aligned_calloc(16, 1, in_len, &in_frame.raw_data.len, MALLOC_CAP_INTERNAL);
     }
     t->in_psram = (NULL == in_frame.raw_data.buffer);
@@ -432,6 +480,19 @@ static void run_test(test_t *t)
         snprintf(t->error, sizeof(t->error), "no memory for the buffers");
         goto end;
     }
+
+    esp_h264_enc_sw_tune.threads = t->threads;
+    esp_h264_enc_sw_tune.slices = t->slices;
+    esp_h264_enc_sw_tune.adaptive_quant = t->aq;
+    esp_h264_enc_sw_tune.yuv_cache_internal = true;
+    /* threads of openh264 (pthread): larger stack than the default 3 KB, on any core */
+    esp_pthread_cfg_t pcfg = esp_pthread_get_default_config();
+    pcfg.stack_size = 12 * 1024;
+    pcfg.prio = 5;
+    pcfg.pin_to_core = -1;
+    esp_pthread_set_cfg(&pcfg);
+    t->largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    ESP_LOGI(TAG, "%s: encoder init, largest internal block %u B, free PSRAM %u B", t->name, (unsigned)t->largest_internal, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
     esp_h264_err_t ret = esp_h264_enc_sw_new(&cfg, &enc);
     if (ESP_H264_ERR_OK == ret) {
@@ -520,6 +581,8 @@ static void test_task(void *arg)
 
 void app_main(void)
 {
+    log_buf = heap_caps_malloc(LOG_BUF_SIZE, MALLOC_CAP_SPIRAM);
+    log_prev = esp_log_set_vprintf(log_vprintf);
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
     if (ESP_OK == esp_ota_get_state_partition(running, &state)) {

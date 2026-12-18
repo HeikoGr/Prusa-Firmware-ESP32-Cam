@@ -1,0 +1,90 @@
+diff -ru a/sw/include/esp_h264_enc_single_sw.h b/sw/include/esp_h264_enc_single_sw.h
+--- a/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:12:47.956168766 +0000
++++ b/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:12:47.960168777 +0000
+@@ -6,6 +6,8 @@
+ 
+ #pragma once
+ 
++#include <stdbool.h>
++
+ #include "esp_h264_enc_single.h"
+ #include "esp_h264_enc_param.h"
+ 
+@@ -23,6 +25,18 @@
+  */
+ typedef esp_h264_enc_cfg_t esp_h264_enc_cfg_sw_t;
+ 
++/**
++ * @brief  Tuning of the software encoder (h264-test), read by esp_h264_enc_sw_new()
++ */
++typedef struct {
++    int  threads;             /*<! openh264 iMultipleThreadIdc: 1 = one thread, 2 = two threads (needs slices > 1) */
++    int  slices;              /*<! slices per frame, > 1 = SM_FIXEDSLCNUM_SLICE */
++    bool adaptive_quant;      /*<! openh264 bEnableAdaptiveQuant */
++    bool yuv_cache_internal;  /*<! YUYV input: I420 cache in internal RAM when it fits */
++} esp_h264_enc_sw_tune_t;
++
++extern esp_h264_enc_sw_tune_t esp_h264_enc_sw_tune;
++
+ 
+ /**
+  * @brief  This function is used to create a new instance of the `esp_h264_enc_t` data structure,
+diff -ru a/sw/src/esp_h264_enc_single_sw.c b/sw/src/esp_h264_enc_single_sw.c
+--- a/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:12:47.960168777 +0000
++++ b/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:12:47.964168788 +0000
+@@ -24,6 +24,9 @@
+     int                   wxh_q;
+ } esp_h264_enc_sw_handle_t;
+ 
++/* Tuning for the test (h264-test): threads, slices, adaptive quantization, YUV cache in internal RAM */
++esp_h264_enc_sw_tune_t esp_h264_enc_sw_tune = { .threads = 1, .slices = 1, .adaptive_quant = true, .yuv_cache_internal = false };
++
+ static void fill_enc_param(SEncParamExt *sParam, const esp_h264_enc_cfg_sw_t *cfg)
+ {
+     /* Test for temporal, spatial, SNR scalability */
+@@ -56,13 +59,13 @@
+     sParam->bEnableLongTermReference = false; // long term reference control
+ 
+     /* multi-thread settings*/
+-    sParam->iMultipleThreadIdc = 1;
++    sParam->iMultipleThreadIdc = (esp_h264_enc_sw_tune.threads > 0) ? esp_h264_enc_sw_tune.threads : 1;
+ 
+     /* Deblocking loop filter */
+     sParam->iLoopFilterDisableIdc = 1;
+     /*pre-processing feature*/
+     sParam->bEnableDenoise = false;
+-    sParam->bEnableAdaptiveQuant = true;
++    sParam->bEnableAdaptiveQuant = esp_h264_enc_sw_tune.adaptive_quant;
+     sParam->bEnableBackgroundDetection = false;
+     sParam->bEnableFrameCroppingFlag = (cfg->res.width % 16 != 0) || (cfg->res.height % 16 != 0);
+     sParam->bEnableSceneChangeDetect = false;
+@@ -73,7 +76,13 @@
+     sParam->sSpatialLayers[0].fFrameRate = sParam->fMaxFrameRate;
+     sParam->sSpatialLayers[0].iSpatialBitrate = sParam->iTargetBitrate;
+     sParam->sSpatialLayers[0].iMaxSpatialBitrate = sParam->iMaxBitrate;
+-    sParam->sSpatialLayers[0].sSliceArgument.uiSliceMode = SM_SINGLE_SLICE;
++    if (esp_h264_enc_sw_tune.slices > 1) {
++        sParam->sSpatialLayers[0].sSliceArgument.uiSliceMode = SM_FIXEDSLCNUM_SLICE;
++        sParam->sSpatialLayers[0].sSliceArgument.uiSliceNum = esp_h264_enc_sw_tune.slices;
++        sParam->bUseLoadBalancing = false;
++    } else {
++        sParam->sSpatialLayers[0].sSliceArgument.uiSliceMode = SM_SINGLE_SLICE;
++    }
+     sParam->sSpatialLayers[0].iDLayerQp = (sParam->iMaxQp + sParam->iMinQp) >> 1;
+ }
+ 
+@@ -229,7 +238,13 @@
+     }
+     if (sw_hd->pic_type != ESP_H264_RAW_FMT_I420) {
+         uint32_t yuv_cache_size = (uint32_t)cfg->res.height * cfg->res.width * 3U / 2U;
+-        sw_hd->yuv_cache = (uint8_t *)esp_h264_aligned_calloc(16, 1, yuv_cache_size, &actual_size, ESP_H264_MEM_SPIRAM);
++        sw_hd->yuv_cache = NULL;
++        if (esp_h264_enc_sw_tune.yuv_cache_internal) {
++            sw_hd->yuv_cache = (uint8_t *)esp_h264_aligned_calloc(16, 1, yuv_cache_size, &actual_size, ESP_H264_MEM_INTERNAL);
++        }
++        if (!sw_hd->yuv_cache) {
++            sw_hd->yuv_cache = (uint8_t *)esp_h264_aligned_calloc(16, 1, yuv_cache_size, &actual_size, ESP_H264_MEM_SPIRAM);
++        }
+         if (!sw_hd->yuv_cache) {
+             sw_hd->yuv_cache = (uint8_t *)esp_h264_aligned_calloc(16, 1, yuv_cache_size, &actual_size, ESP_H264_MEM_INTERNAL);
+         }
