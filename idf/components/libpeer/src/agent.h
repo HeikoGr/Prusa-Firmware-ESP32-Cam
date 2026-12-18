@@ -70,6 +70,7 @@ struct Agent {
   uint32_t check_report;
   int requests_in;
   int responses_in;
+  int send_errors;
   /* TURN relay of the agent on the IPv4 host socket */
   TurnClient turn;
   int recv_via_relay;  /* the last received packet came through the relay */

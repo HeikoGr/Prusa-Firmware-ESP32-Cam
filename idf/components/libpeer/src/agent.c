@@ -33,6 +33,7 @@ void agent_clear_candidates(Agent* agent) {
   agent->check_report = 0;
   agent->requests_in = 0;
   agent->responses_in = 0;
+  agent->send_errors = 0;
 }
 
 int agent_create(Agent* agent) {
@@ -144,14 +145,20 @@ static int agent_socket_recv_attempts(Agent* agent, Address* addr, uint8_t* buf,
 }
 
 static int agent_socket_send(Agent* agent, Address* addr, const uint8_t* buf, int len) {
+  int ret;
   switch (addr->family) {
     case AF_INET6:
-      return udp_socket_sendto(&agent->udp_sockets[1], addr, buf, len);
+      ret = (agent->udp_sockets[1].fd >= 0) ? udp_socket_sendto(&agent->udp_sockets[1], addr, buf, len) : -1;
+      break;
     case AF_INET:
     default:
-      return udp_socket_sendto(&agent->udp_sockets[0], addr, buf, len);
+      ret = udp_socket_sendto(&agent->udp_sockets[0], addr, buf, len);
+      break;
   }
-  return -1;
+  if (ret < 0) {
+    agent->send_errors++;
+  }
+  return ret;
 }
 
 /* from the local candidate of a pair: a relay candidate sends through the TURN server */
@@ -320,6 +327,15 @@ void agent_get_local_description(Agent* agent, char* description, int length) {
   // remove last \n
   description[strlen(description)] = '\0';
   LOGD("local description:\n%s", description);
+  {
+    static const char tc[] = "hspr";
+    char list[64] = "";
+    for (int i = 0; (i < agent->local_candidates_count) && (strlen(list) < sizeof(list) - 4); i++) {
+      char item[4] = {tc[agent->local_candidates[i].type & 3], (agent->local_candidates[i].addr.family == AF_INET6) ? '6' : '4', ' ', 0};
+      strcat(list, item);
+    }
+    LOGW("ICE local candidates (h host, s srflx, r relay; 4/6 IP version): %s", list);
+  }
 }
 
 int agent_send(Agent* agent, const uint8_t* buf, int len) {
@@ -762,6 +778,23 @@ int agent_connectivity_check(Agent* agent) {
     LOGW("ICE checking %d s: %d pairs, remote host %d srflx %d prflx %d relay %d, checks of the peer received %d, own relay %s (in %d)",
          (int)((now - agent->check_start) / 1000), agent->candidate_pairs_num, n[0], n[1], n[2], n[3], agent->requests_in,
          agent->turn.active ? "yes" : "no", (int)agent->turn.recv_packets);
+    /* each pair: local>remote type and IP version, checks sent, state (f failed) */
+    {
+      static const char tc[] = "hspr";
+      char line[128] = "";
+      for (i = 0; i < agent->candidate_pairs_num; i++) {
+        IceCandidatePair* p = &agent->candidate_pairs[i];
+        char item[24];
+        snprintf(item, sizeof(item), "%c%c>%c%c:%d%s ", tc[p->local->type & 3], (p->local->addr.family == AF_INET6) ? '6' : '4', tc[p->remote->type & 3],
+                 (p->remote->addr.family == AF_INET6) ? '6' : '4', p->sent, (p->state == ICE_CANDIDATE_STATE_FAILED) ? "f" : "");
+        if (strlen(line) + strlen(item) >= sizeof(line) - 1) {
+          LOGW("ICE pairs: %s", line);
+          line[0] = '\0';
+        }
+        strcat(line, item);
+      }
+      LOGW("ICE pairs: %ssend errors %d", line, agent->send_errors);
+    }
     agent->check_report = now;
   }
   return -1;
