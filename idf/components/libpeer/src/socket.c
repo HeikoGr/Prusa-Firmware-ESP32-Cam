@@ -1,3 +1,7 @@
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#define UDP_SEND_RETRY_MAX 20 /* x 1 ms */
 #include <errno.h>
 #include <string.h>
 
@@ -123,7 +127,16 @@ int udp_socket_sendto(UdpSocket* udp_socket, Address* addr, const uint8_t* buf, 
       break;
   }
 
-  if ((ret = sendto(udp_socket->fd, buf, len, 0, sa, sock_len)) < 0) {
+  /* A full WiFi TX queue gives ENOMEM: a key frame is a burst of ~15 packets.
+     Wait a little and try again instead of losing the packet. */
+  for (int retry = 0;; retry++) {
+    if ((ret = sendto(udp_socket->fd, buf, len, 0, sa, sock_len)) >= 0) {
+      break;
+    }
+    if (((errno == ENOMEM) || (errno == ENOBUFS) || (errno == EAGAIN)) && (retry < UDP_SEND_RETRY_MAX)) {
+      vTaskDelay(1);
+      continue;
+    }
     LOGE("Failed to sendto: %s", strerror(errno));
     return -1;
   }

@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "esp_h264_enc_single_sw.h"
@@ -358,7 +359,9 @@ static bool WebRtc_Start() {
     SystemLog.AddEvent(LogLevel_Error, F("WebRTC: init failed"));
     return false;
   }
-  if ((pdPASS != xTaskCreatePinnedToCore(WebRtc_TaskPeer, "WebRtcPeer", WEBRTC_PEER_STACK, NULL, 6, NULL, 0)) ||
+  /* the stack of the peer task is in PSRAM: it saves 16 KB internal RAM, which the WiFi needs for its TX buffers.
+     The task does no flash operations */
+  if ((pdPASS != xTaskCreatePinnedToCoreWithCaps(WebRtc_TaskPeer, "WebRtcPeer", WEBRTC_PEER_STACK, NULL, 6, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) ||
       (pdPASS != xTaskCreatePinnedToCore(WebRtc_TaskVideo, "WebRtcVideo", WEBRTC_VIDEO_STACK, NULL, 1, NULL, 1))) {
     SystemLog.AddEvent(LogLevel_Error, F("WebRTC: tasks not created, free internal RAM: "), String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
     return false;

@@ -23,6 +23,20 @@
 #include "esp_camera.h"
 #include "../logging/log.h"
 
+/* Burst upload of the AF firmware over the I2C bus of the camera driver. Only with the new I2C driver:
+   the legacy and the new driver must not be linked together */
+#if defined(CONFIG_SCCB_HARDWARE_I2C_DRIVER_NEW)
+#include "driver/i2c_master.h"
+#define OV5640_AF_BURST            1
+#define OV5640_AF_BURST_CHUNK      256      ///< firmware bytes per I2C transaction
+#define OV5640_AF_BURST_SPEED      400000   ///< I2C clock for the upload [Hz]
+#if defined(CONFIG_SCCB_HARDWARE_I2C_PORT1)
+#define OV5640_AF_I2C_PORT         I2C_NUM_1
+#else
+#define OV5640_AF_I2C_PORT         I2C_NUM_0
+#endif
+#endif
+
 /* OV5640 AF registers (16-bit addresses) */
 #define OV5640_REG_MCU_RESET       0x3000  ///< MCU reset control (bit5)
 #define OV5640_CMD_MAIN            0x3022  ///< AF command register
@@ -365,6 +379,46 @@ static bool ov5640_af_send_cmd(uint8_t cmd, uint32_t timeout_ms) {
   return ov5640_wait_ack_clear(timeout_ms);
 }
 
+#if defined(OV5640_AF_BURST)
+/**
+ * @brief Write the AF firmware with sequential (auto increment) I2C writes, 256 bytes per transaction.
+ *        About 0.1 s instead of ~4 s for 4077 single register writes (each a read and a write)
+ * @return bool - true = written
+ */
+static bool ov5640_write_fw_burst(const uint8_t *data, size_t len, uint16_t addr) {
+  i2c_master_bus_handle_t bus = NULL;
+  if (ESP_OK != i2c_master_get_bus_handle(OV5640_AF_I2C_PORT, &bus)) {
+    return false;
+  }
+  i2c_device_config_t dev_cfg = {};
+  dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+  dev_cfg.device_address = af_sensor->slv_addr;
+  dev_cfg.scl_speed_hz = OV5640_AF_BURST_SPEED;
+  i2c_master_dev_handle_t dev = NULL;
+  if (ESP_OK != i2c_master_bus_add_device(bus, &dev_cfg, &dev)) {
+    return false;
+  }
+  static uint8_t buf[2 + OV5640_AF_BURST_CHUNK];
+  bool ok = true;
+  for (size_t off = 0; (off < len) && ok; off += OV5640_AF_BURST_CHUNK) {
+    size_t n = ((len - off) < OV5640_AF_BURST_CHUNK) ? (len - off) : OV5640_AF_BURST_CHUNK;
+    uint16_t reg = addr + off;
+    buf[0] = reg >> 8;
+    buf[1] = reg & 0xFF;
+    memcpy(&buf[2], &data[off], n);
+    ok = (ESP_OK == i2c_master_transmit(dev, buf, n + 2, 100));
+  }
+  i2c_master_bus_rm_device(dev);
+
+  /* spot check: the last byte of each chunk */
+  for (size_t off = 0; (off < len) && ok; off += OV5640_AF_BURST_CHUNK) {
+    size_t last = (((len - off) < OV5640_AF_BURST_CHUNK) ? len : (off + OV5640_AF_BURST_CHUNK)) - 1;
+    ok = (ov5640_read_reg(addr + last) == data[last]);
+  }
+  return ok;
+}
+#endif
+
 /* ---------------- Public API ---------------- */
 
 bool OV5640_LoadAfFirmware(sensor_t *sensor) {
@@ -391,7 +445,15 @@ bool OV5640_LoadAfFirmware(sensor_t *sensor) {
   ov5640_write_reg(OV5640_REG_MCU_RESET, 0x20);
 
   /* 2. Write firmware to program SRAM (start address 0x8000) */
-  for (size_t i = 0; i < OV5640_AF_FIRMWARE_SIZE; i++) {
+  uint32_t t_fw = millis();
+  bool burst = false;
+#if defined(OV5640_AF_BURST)
+  burst = ov5640_write_fw_burst(ov5640_af_firmware, OV5640_AF_FIRMWARE_SIZE, OV5640_FW_SRAM_ADDR);
+  if (false == burst) {
+    SystemLog.AddEvent(LogLevel_Warning, F("[AF] Burst upload failed, single register writes"));
+  }
+#endif
+  for (size_t i = 0; (false == burst) && (i < OV5640_AF_FIRMWARE_SIZE); i++) {
     if (false == ov5640_write_reg(OV5640_FW_SRAM_ADDR + i, ov5640_af_firmware[i])) {
       SystemLog.AddEvent(LogLevel_Error, F("[AF] Firmware write error at offset: "), String(i));
       return false;
@@ -400,6 +462,8 @@ bool OV5640_LoadAfFirmware(sensor_t *sensor) {
       yield();  /* keep the system responsive during the upload */
     }
   }
+
+  SystemLog.AddEvent(LogLevel_Verbose, F("[AF] Firmware written in ms: "), String(millis() - t_fw));
 
   /* 3. Clear command / parameter registers, then arm the status register */
   ov5640_write_reg(OV5640_CMD_MAIN, 0x00);
@@ -420,11 +484,11 @@ bool OV5640_LoadAfFirmware(sensor_t *sensor) {
   while (millis() < timeout) {
     status = ov5640_read_reg(OV5640_CMD_FW_STATUS);
     if (status == OV5640_FW_STATUS_IDLE) {
-      SystemLog.AddEvent(LogLevel_Info, F("[AF] Autofocus firmware running (idle)"));
+      SystemLog.AddEvent(LogLevel_Info, F("[AF] Autofocus firmware running (idle), ms: "), String(millis() - t_fw));
       af_available = true;
       return true;
     }
-    delay(50);
+    delay(10);
   }
 
   SystemLog.AddEvent(LogLevel_Warning, F("[AF] Firmware load timeout, status reg 0x3029 = 0x"), String(status, HEX));
