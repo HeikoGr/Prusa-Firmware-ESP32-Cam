@@ -1383,6 +1383,8 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
       if ((false == WebRtc_Offer(urls, ice.Count, ice.TurnUrl, ice.TurnUser, ice.TurnPass, WebRtcSdp, WEBRTC_SDP_MAX_LEN)) || (false == SendWebRtcOffer(WebRtcSdp))) {
         SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: offer failed, request "), request);
         WebRtcRequestId[0] = '\0';
+      } else if (true == WEBRTC_TRICKLE_OWN_CANDIDATES) {
+        SendWebRtcCandidates(WebRtcSdp);
       }
       break;
     }
@@ -1435,6 +1437,49 @@ bool SocketIoComm::SendWebRtcOffer(const char *i_sdp) {
   msg.message_type = camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_OFFER;
   msg.client_type = camera_protocol_WebRtcClientType_WEBRTC_CLIENT_TYPE_CAMERA;
   return (SendMessage(SOCKETIO_EVENT_WEBRTC, camera_protocol_WebRtc_fields, &msg) >= 0);
+}
+
+/**
+ * @brief Experiment: the candidates of the camera also as single CANDIDATE messages after the offer, in the form of the
+ *        browser/app ("candidate:...", mid "0"). Maybe the app uses only trickled candidates over the mobile network
+ *
+ * @param const char * - SDP of the offer
+ * @return int - count of the sent candidates
+ */
+int SocketIoComm::SendWebRtcCandidates(const char *i_sdp) {
+  String fingerprint = Connect.GetFingerprint();
+  int sent = 0;
+  int failed = 0;
+  const char *pos = i_sdp;
+  while (NULL != (pos = strstr(pos, "a=candidate:"))) {
+    const char *start = pos + 2; /* without "a=" */
+    const char *end = strstr(start, "\r\n");
+    size_t len = (NULL != end) ? (size_t)(end - start) : strlen(start);
+    pos = start + len;
+    char candidate[WEBRTC_CANDIDATE_MAX_LEN];
+    if (len >= sizeof(candidate)) {
+      continue;
+    }
+    memcpy(candidate, start, len);
+    candidate[len] = '\0';
+
+    camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
+    SioPbSetEncodeString(&msg.camera_token, AuthToken.c_str());
+    SioPbSetEncodeString(&msg.request_id, WebRtcRequestId);
+    SioPbSetEncodeString(&msg.fingerprint, fingerprint.c_str());
+    msg.has_sdp = true;
+    SioPbSetEncodeString(&msg.sdp.candidate, candidate);
+    SioPbSetEncodeString(&msg.sdp.mid, "0");
+    msg.message_type = camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_CANDIDATE;
+    msg.client_type = camera_protocol_WebRtcClientType_WEBRTC_CLIENT_TYPE_CAMERA;
+    if (SendMessage(SOCKETIO_EVENT_WEBRTC, camera_protocol_WebRtc_fields, &msg) >= 0) {
+      sent++;
+    } else {
+      failed++;
+    }
+  }
+  SystemLog.AddEvent(LogLevel_Info, "WebRTC: own candidates also sent separately: " + String(sent) + ((failed > 0) ? (", failed " + String(failed)) : String("")));
+  return sent;
 }
 
 /* EOF */

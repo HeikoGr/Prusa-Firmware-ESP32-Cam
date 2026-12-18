@@ -127,6 +127,7 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define WEBRTC_CONNECT_TIMEOUT        30000                   ///< a session without the connection is ended after this time [ms]
 #define WEBRTC_SDP_MAX_LEN            8192                    ///< maximum length of the SDP (offer, answer) incl. NUL, PSRAM [B]
 #define WEBRTC_CANDIDATE_MAX_LEN      600                     ///< maximum length of the trickled ICE candidate incl. NUL [B]
+#define WEBRTC_TRICKLE_OWN_CANDIDATES true                    ///< experiment: the candidates of the camera also as single CANDIDATE messages after the offer (as the browser/app sends them)
 #define WEBRTC_LIVE_JPEG_QUALITY      80                      ///< JPEG quality (1-100) of the photo and the stream during the session (software JPEG from YUV)
 #define FW_VALID_WIFI_TIME            60000                   ///< FW_VERIFY_ROLLBACK_LATER: connected WiFi for this time = the new firmware is valid [ms]
 #define FW_VALID_TIMEOUT              (10UL * 60UL * 1000UL)  ///< FW_VERIFY_ROLLBACK_LATER: not valid after this time = restart, the bootloader starts the previous firmware [ms]
