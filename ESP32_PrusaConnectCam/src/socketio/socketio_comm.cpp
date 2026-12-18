@@ -122,6 +122,15 @@ void SocketIoComm::Loop() {
 
   if (true == Started) {
     Client.Loop();
+
+#if (true == WEBRTC_ENABLE)
+    /* new candidate of the camera (own relay as a fallback) for the current request */
+    static char candidate[WEBRTC_CANDIDATE_MAX_LEN];
+    if ((true == Authenticated) && ('\0' != WebRtcRequestId[0]) && (true == WebRtc_TakeLocalCandidate(candidate, sizeof(candidate)))) {
+      const bool sent = SendWebRtcCandidate(candidate);
+      SystemLog.AddEvent(sent ? LogLevel_Info : LogLevel_Warning, sent ? F("WebRTC: relay candidate of the camera sent to the viewer") : F("WebRTC: relay candidate of the camera not sent"));
+    }
+#endif
   }
 }
 
@@ -1321,6 +1330,47 @@ static bool SocketIoComm_DecodeIceServer(pb_istream_t *stream, const pb_field_t 
 }
 
 /**
+ * @brief Details of the WebRTC request for the analysis of the relay: transport policy, plan priority, TTL, apply scope and the form
+ *        of the TURN credentials. The secrets are not logged: the username "expiry:id" (coturn REST API) shows the expiry, the
+ *        length of the id and a short check value (the same id = the same value, to compare requests); the credential only its length
+ *
+ * @param const camera_protocol_WebRtc * - decoded request
+ * @param const SioIceServers * - ICE servers of the request
+ * @return none
+ */
+static void LogWebRtcRequestDetails(const camera_protocol_WebRtc *i_msg, const SioIceServers *i_ice) {
+  String line = "WebRTC: request details: policy " + String((int)i_msg->ice_configuration.ice_transport_policy) + " (1 all, 2 relay only), plan priority " +
+                String(i_msg->video_settings.plan_priority) + ", video ttl " + String(i_msg->video_settings.ttl) + " s, apply scope " +
+                String((int)i_msg->video_settings.apply_scope) + ", ice ttl " + String(i_msg->ice_configuration.ttl) + " s";
+
+  const char *user = i_ice->TurnUser;
+  if ('\0' != user[0]) {
+    const char *colon = strchr(user, ':');
+    bool numeric = (NULL != colon) && (colon != user);
+    for (const char *c = user; numeric && (c < colon); c++) {
+      numeric = isdigit((unsigned char)*c);
+    }
+    const char *id = (true == numeric) ? (colon + 1) : user;
+    uint32_t hash = 2166136261UL; /* FNV-1a of the id */
+    for (const char *c = id; '\0' != *c; c++) {
+      hash = (hash ^ (uint8_t)*c) * 16777619UL;
+    }
+    char check[8];
+    snprintf(check, sizeof(check), "%06lx", (unsigned long)(hash & 0xFFFFFF));
+    line += "; TURN username ";
+    if (true == numeric) {
+      const long expiry = atol(user);
+      const long left = expiry - (long)time(NULL);
+      line += "expiry:id, valid " + String(left) + " s more, id " + String(strlen(id)) + " chars";
+    } else {
+      line += "without expiry, " + String(strlen(user)) + " chars";
+    }
+    line += " (check " + String(check) + "), credential " + String(strlen(i_ice->TurnPass)) + " chars";
+  }
+  SystemLog.AddEvent(LogLevel_Info, line);
+}
+
+/**
  * @brief WebRTC signaling of the live video (event "webrtc", protobuf WebRtc). The viewer (browser, app) sends REQUEST, the camera
  *        answers with OFFER: the same request_id, the full SDP in sdp.candidate, mid "0". Then the viewer sends ANSWER (SDP) and
  *        CANDIDATE ("a=candidate:...", trickled). The candidates of the camera are in the SDP. webrtc_stream_status STOP ends the session.
@@ -1370,8 +1420,9 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
 
   switch (msg.message_type) {
     case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_REQUEST: {
-      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN" + String((('\0' != ice.TurnUrl[0]) && (true == WEBRTC_TURN_ENABLE)) ? " (own relay over UDP)" : " (own relay off)") + ", video quality " +
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN" + String(('\0' == ice.TurnUrl[0]) ? " (own relay off)" : ((true == WEBRTC_TURN_ENABLE) ? " (own relay over UDP)" : ((true == WEBRTC_TURN_FALLBACK) ? " (own relay as fallback)" : " (own relay off)"))) + ", video quality " +
                                           String(msg.video_settings.video_quality) + ", fps " + String(msg.video_settings.video_fps));
+      LogWebRtcRequestDetails(&msg, &ice);
       if ('\0' == request_id[0]) {
         break;
       }
@@ -1440,6 +1491,26 @@ bool SocketIoComm::SendWebRtcOffer(const char *i_sdp) {
 }
 
 /**
+ * @brief One candidate of the camera as a CANDIDATE message for the current request, in the form of the browser/app
+ *
+ * @param const char * - "candidate:..."
+ * @return bool - true = sent
+ */
+bool SocketIoComm::SendWebRtcCandidate(const char *i_candidate) {
+  String fingerprint = Connect.GetFingerprint();
+  camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
+  SioPbSetEncodeString(&msg.camera_token, AuthToken.c_str());
+  SioPbSetEncodeString(&msg.request_id, WebRtcRequestId);
+  SioPbSetEncodeString(&msg.fingerprint, fingerprint.c_str());
+  msg.has_sdp = true;
+  SioPbSetEncodeString(&msg.sdp.candidate, i_candidate);
+  SioPbSetEncodeString(&msg.sdp.mid, "0");
+  msg.message_type = camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_CANDIDATE;
+  msg.client_type = camera_protocol_WebRtcClientType_WEBRTC_CLIENT_TYPE_CAMERA;
+  return (SendMessage(SOCKETIO_EVENT_WEBRTC, camera_protocol_WebRtc_fields, &msg) >= 0);
+}
+
+/**
  * @brief Experiment: the candidates of the camera also as single CANDIDATE messages after the offer, in the form of the
  *        browser/app ("candidate:...", mid "0"). Maybe the app uses only trickled candidates over the mobile network
  *
@@ -1447,7 +1518,6 @@ bool SocketIoComm::SendWebRtcOffer(const char *i_sdp) {
  * @return int - count of the sent candidates
  */
 int SocketIoComm::SendWebRtcCandidates(const char *i_sdp) {
-  String fingerprint = Connect.GetFingerprint();
   int sent = 0;
   int failed = 0;
   const char *pos = i_sdp;
@@ -1463,16 +1533,7 @@ int SocketIoComm::SendWebRtcCandidates(const char *i_sdp) {
     memcpy(candidate, start, len);
     candidate[len] = '\0';
 
-    camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
-    SioPbSetEncodeString(&msg.camera_token, AuthToken.c_str());
-    SioPbSetEncodeString(&msg.request_id, WebRtcRequestId);
-    SioPbSetEncodeString(&msg.fingerprint, fingerprint.c_str());
-    msg.has_sdp = true;
-    SioPbSetEncodeString(&msg.sdp.candidate, candidate);
-    SioPbSetEncodeString(&msg.sdp.mid, "0");
-    msg.message_type = camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_CANDIDATE;
-    msg.client_type = camera_protocol_WebRtcClientType_WEBRTC_CLIENT_TYPE_CAMERA;
-    if (SendMessage(SOCKETIO_EVENT_WEBRTC, camera_protocol_WebRtc_fields, &msg) >= 0) {
+    if (true == SendWebRtcCandidate(candidate)) {
       sent++;
     } else {
       failed++;

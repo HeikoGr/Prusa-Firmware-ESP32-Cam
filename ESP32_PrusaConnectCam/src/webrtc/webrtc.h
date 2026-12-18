@@ -34,6 +34,7 @@ bool WebRtc_Answer(const char *);
 bool WebRtc_Candidate(const char *);
 void WebRtc_Hangup();
 void WebRtc_GetStatus(WebRtcStatus_t *);
+bool WebRtc_TakeLocalCandidate(char *, size_t);  ///< new candidate of the camera (own relay) for a CANDIDATE message
 void WebRtc_Ipv6SelfTestStart();         ///< STUN over IPv6 from the candidate address, result in the log and /status
 const char *WebRtc_Ipv6SelfTestResult();
 

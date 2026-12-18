@@ -21,6 +21,10 @@
 #define AGENT_MAX_CANDIDATES 16
 #endif
 
+#ifndef AGENT_TURN_FALLBACK_MS
+#define AGENT_TURN_FALLBACK_MS 2000  /* no connection and no relay of the peer after this time of the checks: own relay */
+#endif
+
 #ifndef AGENT_MAX_CANDIDATE_PAIRS
 #define AGENT_MAX_CANDIDATE_PAIRS 100
 #endif
@@ -76,11 +80,25 @@ struct Agent {
   int bad_checks;     /* checks of the peer with a wrong USERNAME / MESSAGE-INTEGRITY / FINGERPRINT */
   /* TURN relay of the agent on the IPv4 host socket */
   TurnClient turn;
+  /* own TURN relay as a fallback: requested during the checks when the peer has no relay candidate (see agent_set_turn_fallback) */
+  char turn_fb_url[96];
+  char turn_fb_user[128];
+  char turn_fb_pass[128];
+  int turn_fb_state;           /* 0 = off, 1 = armed, 2 = done */
+  char local_trickle[192];     /* new local candidate for the signaling ("candidate:..."), without "a=" and CRLF */
+  volatile int local_trickle_ready;
   int recv_via_relay;  /* the last received packet came through the relay */
   uint32_t transaction_id[3];
 };
 
 void agent_gather_candidate(Agent* agent, const char* urls, const char* username, const char* credential);
+
+/* own TURN relay as a fallback ("turn:host:port"): not at the offer, but during the checks when after AGENT_TURN_FALLBACK_MS
+   no pair works and the peer has no relay candidate. The relay candidate is then given by agent_take_local_trickle() */
+void agent_set_turn_fallback(Agent* agent, const char* url, const char* username, const char* credential);
+
+/* new local candidate for the signaling (trickle): 1 = copied to buf */
+int agent_take_local_trickle(Agent* agent, char* buf, int size);
 
 void agent_create_ice_credential(Agent* agent);
 

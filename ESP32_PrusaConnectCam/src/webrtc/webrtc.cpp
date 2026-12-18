@@ -64,6 +64,8 @@ static char *SdpBuf = NULL;                     ///< WEBRTC_SDP_MAX_LEN, PSRAM
 static char CandidateBuf[WEBRTC_CANDIDATE_MAX_LEN];
 static char StunUrls[WEBRTC_STUN_SERVERS_MAX][WEBRTC_STUN_URL_LEN];
 static char TurnUrl[WEBRTC_STUN_URL_LEN];       ///< "turn:host:port", empty = no TURN relay
+static char LocalCandidateBuf[WEBRTC_CANDIDATE_MAX_LEN];  ///< new candidate of the camera (own relay as a fallback) for the signaling
+static volatile bool LocalCandidateReady = false;
 static char TurnUser[128];
 static char TurnPass[128];
 static int StunCount = 0;
@@ -143,7 +145,8 @@ static void WebRtc_TaskPeer(void *pvParameters) {
       config.on_request_keyframe = WebRtc_OnRequestKeyframe;
       /* TURN first: its Allocate answer gives the srflx address too, the STUN request is skipped then */
       int n = 0;
-      if ('\0' != TurnUrl[0]) {
+      LocalCandidateReady = false;
+      if ((true == WEBRTC_TURN_ENABLE) && ('\0' != TurnUrl[0])) {
         config.ice_servers[n].urls = TurnUrl;
         config.ice_servers[n].username = TurnUser;
         config.ice_servers[n].credential = TurnPass;
@@ -157,6 +160,10 @@ static void WebRtc_TaskPeer(void *pvParameters) {
       if (NULL != Pc) {
         peer_connection_oniceconnectionstatechange(Pc, WebRtc_OnStateChange);
         const char *offer = peer_connection_create_offer(Pc);
+        /* own relay only when the viewer gets none (Prusa: the same TURN credentials for the camera and the app) */
+        if ((false == WEBRTC_TURN_ENABLE) && (true == WEBRTC_TURN_FALLBACK) && ('\0' != TurnUrl[0])) {
+          peer_connection_set_turn_fallback(Pc, TurnUrl, TurnUser, TurnPass);
+        }
         if ((NULL != offer) && (strlen(offer) < WEBRTC_SDP_MAX_LEN)) {
           strlcpy(SdpBuf, offer, WEBRTC_SDP_MAX_LEN);
           CmdResult = true;
@@ -205,6 +212,10 @@ static void WebRtc_TaskPeer(void *pvParameters) {
     bool active = (NULL != Pc);
     if (true == active) {
       peer_connection_loop(Pc);
+      /* new candidate of the camera (own relay): to the signaling (Socket.IO task) */
+      if ((false == LocalCandidateReady) && (1 == peer_connection_take_local_candidate(Pc, LocalCandidateBuf, sizeof(LocalCandidateBuf)))) {
+        LocalCandidateReady = true;
+      }
       const PeerConnectionState state = PcState;
       if (true == HangupRequest) {
         SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: session ended, the camera can not start the live video"));
@@ -428,7 +439,7 @@ bool WebRtc_Offer(const char *const *i_stun, int i_count, const char *i_turn_url
     strlcpy(StunUrls[i], i_stun[i], WEBRTC_STUN_URL_LEN);
   }
   TurnUrl[0] = '\0';
-  if ((true == WEBRTC_TURN_ENABLE) && (NULL != i_turn_url) && ('\0' != i_turn_url[0]) && (NULL != i_turn_user) && (NULL != i_turn_pass)) {
+  if (((true == WEBRTC_TURN_ENABLE) || (true == WEBRTC_TURN_FALLBACK)) && (NULL != i_turn_url) && ('\0' != i_turn_url[0]) && (NULL != i_turn_user) && (NULL != i_turn_pass)) {
     strlcpy(TurnUrl, i_turn_url, sizeof(TurnUrl));
     strlcpy(TurnUser, i_turn_user, sizeof(TurnUser));
     strlcpy(TurnPass, i_turn_pass, sizeof(TurnPass));
@@ -504,6 +515,21 @@ void WebRtc_GetStatus(WebRtcStatus_t *o_status) {
   o_status->EncodeMs = (frames > 0) ? (StEncodeUs / 1000.0f / frames) : 0.0f;
   o_status->Frames = frames;
   o_status->SendErrors = StSendErrors;
+}
+
+/**
+ * @brief New candidate of the camera for the viewer (own relay as a fallback), "candidate:..." for a CANDIDATE message
+ * @param char * - output
+ * @param size_t - size of the output
+ * @return bool - true = a candidate was copied
+ */
+bool WebRtc_TakeLocalCandidate(char *o_candidate, size_t i_size) {
+  if (false == LocalCandidateReady) {
+    return false;
+  }
+  strlcpy(o_candidate, LocalCandidateBuf, i_size);
+  LocalCandidateReady = false;
+  return true;
 }
 
 /* ---------- IPv6 self test ----------
@@ -682,6 +708,9 @@ const char *WebRtc_Ipv6SelfTestResult() {
 
 #else
 
+bool WebRtc_TakeLocalCandidate(char *, size_t) {
+  return false;
+}
 void WebRtc_Ipv6SelfTestStart() {
 }
 const char *WebRtc_Ipv6SelfTestResult() {

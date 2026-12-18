@@ -171,6 +171,12 @@ char* peer_connection_lookup_sid_label(PeerConnection* pc, uint16_t sid);
  */
 int peer_connection_add_ice_candidate(PeerConnection* pc, char* ice_candidate);
 
+/* own TURN relay as a fallback during the checks, see agent_set_turn_fallback() */
+void peer_connection_set_turn_fallback(PeerConnection* pc, const char* url, const char* username, const char* credential);
+
+/* new local candidate for the signaling ("candidate:..."): 1 = copied to buf */
+int peer_connection_take_local_candidate(PeerConnection* pc, char* buf, int size);
+
 #ifdef __cplusplus
 }
 #endif

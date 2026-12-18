@@ -42,6 +42,8 @@ void agent_clear_candidates(Agent* agent) {
 
 int agent_create(Agent* agent) {
   int ret;
+  agent->turn_fb_state = 0;
+  agent->local_trickle_ready = 0;
   if ((ret = udp_socket_open(&agent->udp_sockets[0], AF_INET, 0)) < 0) {
     LOGE("Failed to create UDP socket.");
     return ret;
@@ -727,6 +729,86 @@ int agent_add_remote_candidate(Agent* agent, char* description, char* end) {
 /* Parallel checks (RFC 8445 pacing): every AGENT_CHECK_PACE_MS one check, round robin over the pairs; a pair is checked again
    after AGENT_CHECK_RTO_MS. Responses are matched by the transaction id of each pair. A check of the remote peer starts a
    check of its path at once (triggered check), so a working path is found in about a round trip */
+void agent_set_turn_fallback(Agent* agent, const char* url, const char* username, const char* credential) {
+  agent->turn_fb_state = 0;
+  if ((url == NULL) || (strncmp(url, "turn:", 5) != 0) || (username == NULL) || (credential == NULL)) {
+    return;
+  }
+  snprintf(agent->turn_fb_url, sizeof(agent->turn_fb_url), "%s", url);
+  snprintf(agent->turn_fb_user, sizeof(agent->turn_fb_user), "%s", username);
+  snprintf(agent->turn_fb_pass, sizeof(agent->turn_fb_pass), "%s", credential);
+  agent->turn_fb_state = 1;
+}
+
+int agent_take_local_trickle(Agent* agent, char* buf, int size) {
+  if (agent->local_trickle_ready == 0) {
+    return 0;
+  }
+  snprintf(buf, size, "%s", agent->local_trickle);
+  agent->local_trickle_ready = 0;
+  return 1;
+}
+
+/* no pair works and the peer has no relay: the camera requests its own relay. Prusa gives the camera and the app the same TURN
+   credentials, an allocation of the app can use the quota: requested only when the app has none */
+static void agent_turn_fallback(Agent* agent, uint32_t now) {
+  int i, relays = 0;
+  agent->turn_fb_state = 2;
+  for (i = 0; i < agent->remote_candidates_count; i++) {
+    relays += (agent->remote_candidates[i].type == ICE_CANDIDATE_TYPE_RELAY) ? 1 : 0;
+  }
+  if (relays > 0) {
+    LOGW("ICE: the peer has a relay, own relay not needed");
+    return;
+  }
+
+  /* "turn:host:port" */
+  char hostname[64];
+  const char* url = agent->turn_fb_url;
+  const char* colon = strchr(url + 5, ':');
+  if ((colon == NULL) || ((size_t)(colon - url - 5) >= sizeof(hostname))) {
+    LOGW("ICE: own relay: invalid URL");
+    return;
+  }
+  memset(hostname, 0, sizeof(hostname));
+  memcpy(hostname, url + 5, colon - url - 5);
+  int port = atoi(colon + 1);
+  Address server;
+  memset(&server, 0, sizeof(server));
+  if ((port <= 0) || (ports_resolve_addr(hostname, &server) != 0)) {
+    LOGW("ICE: own relay: server not resolved");
+    return;
+  }
+  addr_set_port(&server, port);
+
+  LOGW("ICE: no connection and no relay of the peer after %d ms: own relay requested", (int)(now - agent->check_start));
+  if (agent_create_turn_addr(agent, &server, agent->turn_fb_user, agent->turn_fb_pass) != 0) {
+    return; /* logged: TURN error (486 = allocation quota reached) */
+  }
+  IceCandidate* relay = agent_local_of_type(agent, ICE_CANDIDATE_TYPE_RELAY, AF_INET);
+  if (relay == NULL) {
+    return;
+  }
+  int pairs = 0;
+  int count = agent->remote_candidates_count;
+  for (i = 0; i < count; i++) {
+    if (agent_local_usable(relay, &agent->remote_candidates[i]) && (agent_new_pair(agent, relay, &agent->remote_candidates[i]) != NULL)) {
+      pairs++;
+    }
+  }
+  /* for the signaling: "candidate:..." without "a=" and CRLF */
+  char line[sizeof(agent->local_trickle) + 4];
+  ice_candidate_to_description(relay, line, sizeof(line));
+  char* start = (strncmp(line, "a=", 2) == 0) ? line + 2 : line;
+  char* crlf = strstr(start, "\r\n");
+  if (crlf != NULL) {
+    *crlf = '\0';
+  }
+  snprintf(agent->local_trickle, sizeof(agent->local_trickle), "%s", start);
+  agent->local_trickle_ready = 1;
+  LOGW("ICE: own relay ready, %d new pairs, candidate for the viewer", pairs);
+}
+
 int agent_connectivity_check(Agent* agent) {
   uint8_t buf[CONFIG_MTU];
   Address addr;
@@ -740,6 +822,9 @@ int agent_connectivity_check(Agent* agent) {
   if (agent->check_start == 0) {
     agent->check_start = now;
     agent->check_report = now;
+  }
+  if ((agent->turn_fb_state == 1) && ((now - agent->check_start) >= AGENT_TURN_FALLBACK_MS)) {
+    agent_turn_fallback(agent, now);
   }
 
   turn_maintain(&agent->turn, &agent->udp_sockets[0]);

@@ -111,6 +111,7 @@ private:
   void HandleConfiguration(const SioPacket *, const uint8_t *, size_t);
   void HandleWebRtc(const SioPacket *, const uint8_t *, size_t);
   bool SendWebRtcOffer(const char *);
+  bool SendWebRtcCandidate(const char *);
   int SendWebRtcCandidates(const char *);
   int32_t CheckConfiguration(const camera_protocol_ServerToCamera *, const char *, const char *);
   void SetCameraName(const char *);

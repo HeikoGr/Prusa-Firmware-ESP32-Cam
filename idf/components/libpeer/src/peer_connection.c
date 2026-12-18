@@ -628,3 +628,11 @@ int peer_connection_add_ice_candidate(PeerConnection* pc, char* candidate) {
   LOGD("Add candidate: %s", candidate);
   return 0;
 }
+
+void peer_connection_set_turn_fallback(PeerConnection* pc, const char* url, const char* username, const char* credential) {
+  agent_set_turn_fallback(&pc->agent, url, username, credential);
+}
+
+int peer_connection_take_local_candidate(PeerConnection* pc, char* buf, int size) {
+  return agent_take_local_trickle(&pc->agent, buf, size);
+}
