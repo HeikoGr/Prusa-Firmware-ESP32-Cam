@@ -723,9 +723,14 @@ void app_main(void)
     web_start();
 
     /* encoder on core 1, WiFi, web server and the peer connection on core 0 */
-    xTaskCreatePinnedToCore(pc_task, "peer", 16 * 1024, NULL, 6, NULL, 0);
-    xTaskCreatePinnedToCore(video_task, "video", 16 * 1024, NULL, 5, NULL, 1);
-    ESP_LOGI(TAG, "ready: http://%s/", ip_text);
+    if ((pdPASS != xTaskCreatePinnedToCore(pc_task, "peer", 16 * 1024, NULL, 6, NULL, 0)) ||
+        (pdPASS != xTaskCreatePinnedToCore(video_task, "video", 16 * 1024, NULL, 5, NULL, 1))) {
+        ESP_LOGE(TAG, "task creation failed, free internal %u B (largest block %u B)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    }
+    ESP_LOGI(TAG, "ready: http://%s/, free internal %u B (largest block %u B), free PSRAM %u B", ip_text,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 
     while ((esp_timer_get_time() / 1000) < AUTO_REBOOT_MS) {
         vTaskDelay(pdMS_TO_TICKS(1000));

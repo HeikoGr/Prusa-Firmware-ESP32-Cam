@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include "esp_attr.h"
 
 #include "address.h"
 #include "config.h"
@@ -294,7 +295,8 @@ static int rtp_decode_h264_fu_a(RtpDecoder* rtp_decoder,
 }
 
 static int rtp_decode_h264(RtpDecoder* rtp_decoder, uint8_t* buf, size_t size) {
-  static uint8_t nalu_buf[CONFIG_MAX_NALU_SIZE];
+  /* webrtc-lan: 100 KB, in the PSRAM (only for received video) */
+  static EXT_RAM_BSS_ATTR uint8_t nalu_buf[CONFIG_MAX_NALU_SIZE];
   static int offset = 0;
   RtpPacket* rtp_packet = (RtpPacket*)buf;
   uint8_t nalu_type = *rtp_packet->payload & 0x1f;
