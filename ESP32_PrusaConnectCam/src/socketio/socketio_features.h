@@ -47,7 +47,7 @@
 #define SOCKETIO_FEATURES_GET_EXT_TEMPERATURE       false  ///< communication have support for getting external temperature
 #define SOCKETIO_FEATURES_GET_EXT_HUMIDITY          false  ///< communication have support for getting external humidity
 #define SOCKETIO_FEATURES_SET_VIDEO_QUALITY         true   ///< communication have support for setting video quality. SD/HD/FHD = resolution 640x480/1280x720/1920x1080 of the photo and the MJPEG stream. Not supported by the sensor = the highest supported resolution (OV2640: FHD = 1600x1200)
-#define SOCKETIO_FEATURES_WEB_RTC_COMMUNICATION     false  ///< communication have support for WebRTC communication
+#define SOCKETIO_FEATURES_WEB_RTC_COMMUNICATION     WEBRTC_ENABLE  ///< communication have support for WebRTC communication: live video, only in the ESP-IDF build (mcu_cfg.h)
 #define SOCKETIO_FEATURES_TURN_VIDEO_QUALITY_CHANGE false  ///< communication have support for turning video quality change on/off
 #define SOCKETIO_FEATURES_TRIGGER_SCHEME            false  ///< communication have support for trigger scheme [original connect feature]
 #define SOCKETIO_FEATURES_IMAGING                   false  ///< communication have support for imaging control features [original connect feature]

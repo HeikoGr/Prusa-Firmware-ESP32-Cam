@@ -361,8 +361,11 @@ void PrusaConnect::TakePictureAndSendToBackend() {
 
 #if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
     /* append this frame to the timelapse video if recording */
-    if (true == TimelapseAvi.IsRecording()) {
+    /* during the live video (WebRTC) the photo has the small frame size of the video, it does not fit into the video */
+    if ((true == TimelapseAvi.IsRecording()) && (false == camera->GetPhotoFromLiveVideo())) {
       TimelapseAvi.AddFrame(camera->GetPhotoFb()->buf, camera->GetPhotoFb()->len);
+    } else if (true == TimelapseAvi.IsRecording()) {
+      log->AddEvent(LogLevel_Info, F("Timelapse video: frame skipped, other frame size (live video)"));
     }
 #endif
 

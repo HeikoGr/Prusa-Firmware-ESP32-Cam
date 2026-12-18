@@ -1,0 +1,41 @@
+# ESP-IDF build of the camera firmware (XIAO ESP32-S3 Sense) with live video over WebRTC
+
+The sketch `../ESP32_PrusaConnectCam` is compiled unchanged as an ESP-IDF project. The Arduino core `esp32:esp32` 4.0.0 is an
+ESP-IDF component (`espressif/arduino-esp32`). The reason is the own sdkconfig: the prebuilt configuration of the Arduino core
+has no DTLS-SRTP, does not keep the peer certificate and has small CPU caches. All of them are needed for WebRTC and the H.264
+encoder.
+
+- `sdkconfig.arduino`: the sdkconfig of the Arduino core 4.0.0 for the ESP32-S3 (the base, the same behaviour as the arduino-cli build)
+- `sdkconfig.defaults`: the changes: XIAO board (8 MB QIO flash, OPI PSRAM), partitions of `default_8MB` (web update and
+  configuration are kept), 240 MHz, larger caches, DTLS-SRTP, TLS buffers in the PSRAM
+- `CMakeLists.txt`: defines `WEBRTC_IDF_BUILD` (`mcu_cfg.h`: `WEBRTC_ENABLE`, `FW_VERIFY_ROLLBACK_LATER`) and the defines of
+  arduino-cli for the XIAO
+- `components/libpeer`: WebRTC (sepfy/libpeer, vendored, changes in its README)
+- `components/arduino_libs`: the Arduino libraries of the sketch, copied by `setup-libs.sh` (the same versions as `fw_build.sh`)
+- esp_h264 (H.264 software encoder) comes from `../experiments/h264-test/components/esp_h264` (`setup-esp_h264.sh` there)
+
+The arduino-cli build (`fw_build.sh`) is unchanged and has no WebRTC.
+
+## Build
+
+```
+. ~/esp/esp-idf-v6.1.1/export.sh
+../experiments/h264-test/setup-esp_h264.sh        # once
+ARDUINO_LIBS=<folder with the installed libraries> ./setup-libs.sh   # once, default ../libraries (fw_build.sh)
+idf.py set-target esp32s3 build
+```
+
+The firmware for the web update is `build/ESP32_PrusaConnectCam.bin`.
+
+## Live video
+
+See `mcu_cfg.h` (WEBRTC CFG) and `src/webrtc/webrtc.cpp`. Prusa Connect / the Prusa app sends a WebRTC request over
+Socket.IO, the camera answers with the offer. During the session the sensor runs in YUV 320x240 (12 fps H.264, about
+300 kbit/s); the photo for Prusa Connect, the MJPEG stream and the photos on the SD card come from the same frames (software
+JPEG, 320x240), the timelapse video skips these frames. After the session the camera returns to the configured resolution.
+`/status` shows the state under `webrtc`.
+
+## Safety of the update
+
+A new firmware is marked as valid only after 60 s with the WiFi connection (`FW_VERIFY_ROLLBACK_LATER`). A crash before, or no
+WiFi within 10 minutes, starts the previous firmware again (bootloader rollback).

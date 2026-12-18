@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.53"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.54"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -104,6 +104,31 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define OTA_RESPONSE_TIMEOUT        10000                   ///< timeout for response from OTA server [ms]
 #define OTA_UPDATE_API_URL          F("/repos/prusa3d/Prusa-Firmware-ESP32-Cam/releases/latest")  ///< path to file with OTA update
 
+/* ---------------- WEBRTC CFG  --------------*/
+/* Live video in Prusa Connect / Prusa app: H.264 (software encoder esp_h264) over WebRTC (libpeer), signaling over Socket.IO.
+   Only in the ESP-IDF build (idf/, defines WEBRTC_IDF_BUILD): it needs its own sdkconfig (DTLS-SRTP, larger caches).
+   During a session the sensor runs in YUV 320x240, the photo, the timelapse and the MJPEG stream get JPEG from it (software) */
+#if defined(WEBRTC_IDF_BUILD)
+#define WEBRTC_ENABLE                 true                    ///< live video over WebRTC
+#define FW_VERIFY_ROLLBACK_LATER      true                    ///< a new firmware is marked as valid only after the WiFi connection, see System_TaskMain()
+#else
+#define WEBRTC_ENABLE                 false
+#define FW_VERIFY_ROLLBACK_LATER      false
+#endif
+#define WEBRTC_VIDEO_WIDTH            320                     ///< video width, the sensor runs in YUV422 with this frame size during the session
+#define WEBRTC_VIDEO_HEIGHT           240                     ///< video height
+#define WEBRTC_VIDEO_FRAMESIZE        FRAMESIZE_QVGA          ///< frame size of the sensor during the session
+#define WEBRTC_VIDEO_FPS              12                      ///< frame rate, requested by Prusa Connect
+#define WEBRTC_VIDEO_GOP              12                      ///< an IDR frame every second: a lost packet is repaired quickly
+#define WEBRTC_VIDEO_BITRATE          300000                  ///< target bit rate [bit/s]
+#define WEBRTC_STUN_SERVERS_MAX       1                       ///< STUN servers of the request used by the camera (the Google servers have one address, a missing answer costs 2 s)
+#define WEBRTC_CONNECT_TIMEOUT        30000                   ///< a session without the connection is ended after this time [ms]
+#define WEBRTC_SDP_MAX_LEN            8192                    ///< maximum length of the SDP (offer, answer) incl. NUL, PSRAM [B]
+#define WEBRTC_CANDIDATE_MAX_LEN      600                     ///< maximum length of the trickled ICE candidate incl. NUL [B]
+#define WEBRTC_LIVE_JPEG_QUALITY      80                      ///< JPEG quality (1-100) of the photo and the stream during the session (software JPEG from YUV)
+#define FW_VALID_WIFI_TIME            60000                   ///< FW_VERIFY_ROLLBACK_LATER: connected WiFi for this time = the new firmware is valid [ms]
+#define FW_VALID_TIMEOUT              (10UL * 60UL * 1000UL)  ///< FW_VERIFY_ROLLBACK_LATER: not valid after this time = restart, the bootloader starts the previous firmware [ms]
+
 /* ---------------- SOCKET.IO CFG  --------------*/
 #define SOCKETIO_SERVER_HOST          "camera-signaling.prusa3d.com"  ///< Socket.IO server. For development a local server, for example "192.168.1.10"
 #define SOCKETIO_SERVER_PORT          443                     ///< Socket.IO server port
@@ -116,7 +141,7 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define SOCKETIO_AUTH_ACK_TIMEOUT     10000                   ///< timeout for the acknowledgment of the authentication [ms]
 #define SOCKETIO_AUTH_FAIL_RETRY      300000                  ///< next connection after the failed authentication [ms]
 #define SOCKETIO_REAUTH_INTERVAL      (12UL * 60UL * 60UL * 1000UL)  ///< periodic authentication, 12 hours [ms]
-#define SOCKETIO_ENCODE_BUFFER_SIZE   1024                    ///< buffer for the encoded protobuf message, in PSRAM [B]
+#define SOCKETIO_ENCODE_BUFFER_SIZE   4096                    ///< buffer for the encoded protobuf message, in PSRAM [B]. The WebRTC offer (SDP) is about 1 KB
 #define SOCKETIO_LOG_DATA_MAX_LEN     256                     ///< maximum data of the received message in the log (hex text 3 B for each byte, buffer in PSRAM) [B]
 #define SOCKETIO_REQUEST_ID_MAX_LEN   64                      ///< maximum length of the request ID from the server incl. NUL [B]
 #define SOCKETIO_CONFIG_STRING_MAX_LEN 64                     ///< buffer for the camera name from the server incl. NUL, longer name = decoding error. Printing job name only for the log, longer is truncated [B]

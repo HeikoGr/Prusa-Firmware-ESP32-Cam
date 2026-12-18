@@ -625,6 +625,54 @@ void System_TaskWifiManagement(void *pvParameters) {
   }
 }
 
+#if (true == FW_VERIFY_ROLLBACK_LATER)
+#include <esp_ota_ops.h>
+
+/**
+ * @brief The Arduino core does not mark a new firmware as valid at the start (it does it without this function). The bootloader
+ *        starts the previous firmware after a restart, until System_CheckFirmwareValid() marks it as valid
+ * @return bool - true = mark later
+ */
+extern "C" bool verifyRollbackLater() {
+  return true;
+}
+
+/**
+ * @brief A new firmware (after the update, state "pending verify") is valid after FW_VALID_WIFI_TIME with the WiFi connection.
+ *        Without it until FW_VALID_TIMEOUT, the MCU restarts and the bootloader starts the previous firmware
+ * @param none
+ * @return none
+ */
+static void System_CheckFirmwareValid() {
+  static bool checked = false;
+  static uint32_t wifi_since = 0;
+  if (true == checked) {
+    return;
+  }
+  esp_ota_img_states_t state;
+  if ((ESP_OK != esp_ota_get_state_partition(esp_ota_get_running_partition(), &state)) || (ESP_OTA_IMG_PENDING_VERIFY != state)) {
+    checked = true;
+    return;
+  }
+  if (WL_CONNECTED == WiFi.status()) {
+    if (0 == wifi_since) {
+      wifi_since = millis();
+    } else if ((millis() - wifi_since) >= FW_VALID_WIFI_TIME) {
+      esp_ota_mark_app_valid_cancel_rollback();
+      checked = true;
+      SystemLog.AddEvent(LogLevel_Info, F("New firmware is valid (WiFi connected), no rollback"));
+    }
+  } else {
+    wifi_since = 0;
+  }
+  if ((false == checked) && (millis() > FW_VALID_TIMEOUT)) {
+    SystemLog.AddEvent(LogLevel_Error, F("New firmware: no WiFi connection, restart to the previous firmware"));
+    SystemLog.LoggerFlush(LOGS_RESTART_FLUSH_TIMEOUT);
+    ESP.restart();
+  }
+}
+#endif
+
 /**
  * @brief Function for main system task
  * 
@@ -639,6 +687,9 @@ void System_TaskMain(void *pvParameters) {
     /* for ota update */
     esp_task_wdt_reset();
     System_Main();
+#if (true == FW_VERIFY_ROLLBACK_LATER)
+    System_CheckFirmwareValid();
+#endif
     SystemWifiMngt.UpdatePowerSave();
     SystemLog.AddEvent(LogLevel_Verbose, F("System task. Stack free size: "), String(uxTaskGetStackHighWaterMark(NULL)) + "B");
 

@@ -12,6 +12,7 @@
 
 #include "WebServer.h"
 #include "../certificate/Certificate.h"
+#include "../webrtc/webrtc.h"
 
 AsyncWebServer server(WEB_SERVER_PORT);
 
@@ -190,6 +191,23 @@ void Server_InitWebServer_JsonData() {
 #endif
 #if (defined(ENABLE_PRUSALINK) && (true == ENABLE_PRUSALINK))
     doc_json["printer"] = PrusaLink_GetState();
+#endif
+#if (true == WEBRTC_ENABLE)
+    /* live video over WebRTC (Prusa Connect / Prusa app) */
+    WebRtcStatus_t rtc;
+    WebRtc_GetStatus(&rtc);
+    JsonObject webrtc = doc_json["webrtc"].to<JsonObject>();
+    webrtc["state"] = rtc.State;
+    webrtc["live"] = rtc.Live;
+    webrtc["sessions"] = rtc.Sessions;
+    webrtc["connected_s"] = rtc.ConnectedSec;
+    webrtc["fps"] = serialized(String(rtc.Fps, 1));
+    webrtc["kbps"] = serialized(String(rtc.Kbps, 0));
+    webrtc["enc_ms"] = serialized(String(rtc.EncodeMs, 1));
+    webrtc["frames"] = rtc.Frames;
+    webrtc["send_errors"] = rtc.SendErrors;
+    webrtc["free_internal"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    webrtc["min_free_internal"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
 #endif
 
     String json;

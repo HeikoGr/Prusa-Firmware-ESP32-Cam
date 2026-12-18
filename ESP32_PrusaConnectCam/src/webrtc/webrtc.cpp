@@ -1,0 +1,494 @@
+/**
+   @file webrtc.cpp
+
+   @brief Live video over WebRTC, see webrtc.h. Tested before in experiments/webrtc-prusa (ESP-IDF test firmware).
+
+   Two tasks, created with the first session (32 KB internal RAM):
+   - "WebRtcPeer" (core 0): the peer connection of libpeer. Offer (key, STUN), ICE checks, DTLS handshake, RTCP, keepalive.
+     The signaling functions give it the commands and wait for the result
+   - "WebRtcVideo" (core 1, low priority): switches the camera to the live video (YUV) when a session starts and back after it,
+     encodes the frames (H.264) and sends them during the connection
+
+   @bug: no know bug
+*/
+
+#include "webrtc.h"
+
+#if (true == WEBRTC_ENABLE)
+
+#include <Arduino.h>
+#include <stdarg.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "esp_h264_enc_single_sw.h"
+extern "C" {
+#include "esp_h264_alloc.h"
+}
+#include "peer.h"
+
+#include "../logging/log.h"
+#include "../camera/camera.h"
+
+#define WEBRTC_STUN_URL_LEN      96     ///< "stun:host:port" incl. NUL
+#define WEBRTC_CMD_TIMEOUT       30000  ///< maximum time of one command of the peer task [ms]
+#define WEBRTC_PEER_STACK        16384  ///< stack of the peer task: libpeer (STUN, DTLS) [B]
+#define WEBRTC_VIDEO_STACK       16384  ///< stack of the video task: encoder [B]
+
+enum WebRtcCmd_enum {
+  WebRtcCmd_None = 0,
+  WebRtcCmd_Offer,      ///< new peer connection, offer to SdpBuf
+  WebRtcCmd_Answer,     ///< answer of the browser in SdpBuf
+  WebRtcCmd_Candidate,  ///< trickled candidate of the browser in CandidateBuf
+  WebRtcCmd_Hangup,     ///< end the session
+};
+
+static bool Started = false;
+static PeerConnection *Pc = NULL;               ///< protected by PcMutex
+static SemaphoreHandle_t PcMutex = NULL;
+static SemaphoreHandle_t CmdMutex = NULL;       ///< one command at a time
+static SemaphoreHandle_t CmdDone = NULL;
+static volatile WebRtcCmd_enum Cmd = WebRtcCmd_None;
+static volatile bool CmdResult = false;
+static char *SdpBuf = NULL;                     ///< WEBRTC_SDP_MAX_LEN, PSRAM
+static char CandidateBuf[WEBRTC_CANDIDATE_MAX_LEN];
+static char StunUrls[WEBRTC_STUN_SERVERS_MAX][WEBRTC_STUN_URL_LEN];
+static int StunCount = 0;
+static volatile PeerConnectionState PcState = PEER_CONNECTION_CLOSED;
+static volatile uint32_t OfferMillis = 0;
+static volatile int64_t ConnectedSince = 0;
+static volatile bool HangupRequest = false;     ///< from the video task: the camera can not start the live video
+
+/* statistics of the current session */
+static volatile uint32_t Sessions = 0;
+static volatile uint32_t StFrames = 0;
+static volatile uint64_t StEncodeUs = 0;
+static volatile uint32_t StSendErrors = 0;
+static volatile float StFps = 0;
+static volatile float StKbps = 0;
+
+/**
+ * @brief Log of libpeer (LOG_REDIRECT), INFO only at the log level verbose
+ */
+extern "C" void peer_log(char *level_tag, const char *file_name, int line_number, const char *fmt, ...) {
+  char line[160];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(line, sizeof(line), fmt, args);
+  va_end(args);
+  const char *file = strrchr(file_name, '/');
+  file = (NULL != file) ? (file + 1) : file_name;
+  const bool warn = (0 == strcmp(level_tag, "ERROR")) || (0 == strcmp(level_tag, "WARN"));
+  if ((true == warn) || (SystemLog.GetLogLevel() >= LogLevel_Verbose)) {
+    SystemLog.AddEvent(warn ? LogLevel_Warning : LogLevel_Verbose, "WebRTC: " + String(file) + ":" + String(line_number) + " " + String(line));
+  }
+}
+
+static bool WebRtc_SessionWanted(PeerConnectionState i_state) {
+  return (PEER_CONNECTION_NEW == i_state) || (PEER_CONNECTION_CHECKING == i_state) || (PEER_CONNECTION_CONNECTED == i_state);
+}
+
+static void WebRtc_OnStateChange(PeerConnectionState i_state, void *i_user) {
+  SystemLog.AddEvent(LogLevel_Info, F("WebRTC: peer connection "), String(peer_connection_state_to_string(i_state)));
+  if ((PEER_CONNECTION_CONNECTED == i_state) && (PEER_CONNECTION_CONNECTED != PcState)) {
+    ConnectedSince = esp_timer_get_time();
+    StFrames = 0;
+    StEncodeUs = 0;
+    StSendErrors = 0;
+  }
+  PcState = i_state;
+}
+
+static void WebRtc_OnRequestKeyframe(void *i_user) {
+  /* the GOP has an IDR frame every second */
+}
+
+/**
+ * @brief Destroy the peer connection. Call with PcMutex taken
+ */
+static void WebRtc_Destroy() {
+  if (NULL != Pc) {
+    peer_connection_destroy(Pc);
+    Pc = NULL;
+  }
+  PcState = PEER_CONNECTION_CLOSED;
+}
+
+static void WebRtc_TaskPeer(void *pvParameters) {
+  for (;;) {
+    const WebRtcCmd_enum c = Cmd;
+    if (WebRtcCmd_Offer == c) {
+      const uint32_t start = millis();
+      xSemaphoreTake(PcMutex, portMAX_DELAY);
+      WebRtc_Destroy();
+      PcState = PEER_CONNECTION_NEW;
+      PeerConfiguration config = {};
+      config.audio_codec = CODEC_NONE;
+      config.video_codec = CODEC_H264;
+      config.datachannel = DATA_CHANNEL_NONE;
+      config.on_request_keyframe = WebRtc_OnRequestKeyframe;
+      for (int i = 0; i < StunCount; i++) {
+        config.ice_servers[i].urls = StunUrls[i];
+      }
+      CmdResult = false;
+      Pc = peer_connection_create(&config);
+      if (NULL != Pc) {
+        peer_connection_oniceconnectionstatechange(Pc, WebRtc_OnStateChange);
+        const char *offer = peer_connection_create_offer(Pc);
+        if ((NULL != offer) && (strlen(offer) < WEBRTC_SDP_MAX_LEN)) {
+          strlcpy(SdpBuf, offer, WEBRTC_SDP_MAX_LEN);
+          CmdResult = true;
+          Sessions++;
+          OfferMillis = millis();
+        }
+      }
+      if (false == CmdResult) {
+        WebRtc_Destroy();
+      }
+      xSemaphoreGive(PcMutex);
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: offer " + String((true == CmdResult) ? "created" : "failed") + " in " + String(millis() - start) + " ms, free internal RAM: " +
+                                          String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
+      Cmd = WebRtcCmd_None;
+      xSemaphoreGive(CmdDone);
+
+    } else if (WebRtcCmd_Answer == c) {
+      xSemaphoreTake(PcMutex, portMAX_DELAY);
+      CmdResult = false;
+      if (NULL != Pc) {
+        peer_connection_set_remote_description(Pc, SdpBuf, SDP_TYPE_ANSWER);
+        CmdResult = true;
+      }
+      xSemaphoreGive(PcMutex);
+      Cmd = WebRtcCmd_None;
+      xSemaphoreGive(CmdDone);
+
+    } else if (WebRtcCmd_Candidate == c) {
+      xSemaphoreTake(PcMutex, portMAX_DELAY);
+      CmdResult = (NULL != Pc) && (0 == peer_connection_add_ice_candidate(Pc, CandidateBuf));
+      xSemaphoreGive(PcMutex);
+      Cmd = WebRtcCmd_None;
+      xSemaphoreGive(CmdDone);
+
+    } else if (WebRtcCmd_Hangup == c) {
+      xSemaphoreTake(PcMutex, portMAX_DELAY);
+      WebRtc_Destroy();
+      xSemaphoreGive(PcMutex);
+      CmdResult = true;
+      Cmd = WebRtcCmd_None;
+      xSemaphoreGive(CmdDone);
+    }
+
+    xSemaphoreTake(PcMutex, portMAX_DELAY);
+    bool active = (NULL != Pc);
+    if (true == active) {
+      peer_connection_loop(Pc);
+      const PeerConnectionState state = PcState;
+      if (true == HangupRequest) {
+        SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: session ended, the camera can not start the live video"));
+        WebRtc_Destroy();
+      } else if (false == WebRtc_SessionWanted(state)) {
+        /* closed (e.g. keepalive timeout: the viewer has closed the live view), failed or disconnected: free the memory and the sockets */
+        SystemLog.AddEvent(LogLevel_Info, F("WebRTC: session ended: "), String(peer_connection_state_to_string(state)));
+        WebRtc_Destroy();
+      } else if ((PEER_CONNECTION_CONNECTED != state) && ((millis() - OfferMillis) > WEBRTC_CONNECT_TIMEOUT)) {
+        SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: no connection, session ended. State: "), String(peer_connection_state_to_string(state)));
+        WebRtc_Destroy();
+      }
+      HangupRequest = false;
+    }
+    xSemaphoreGive(PcMutex);
+    vTaskDelay((true == active) ? 1 : pdMS_TO_TICKS(20));
+  }
+}
+
+static void WebRtc_TaskVideo(void *pvParameters) {
+  esp_h264_enc_handle_t enc = NULL;
+  esp_h264_enc_in_frame_t in_frame = {};
+  esp_h264_enc_out_frame_t out_frame = {};
+  const uint32_t in_len = (WEBRTC_VIDEO_WIDTH * WEBRTC_VIDEO_HEIGHT * 3) / 2;
+  in_frame.raw_data.buffer = (uint8_t *)esp_h264_aligned_calloc(16, 1, in_len, &in_frame.raw_data.len, MALLOC_CAP_SPIRAM);
+  out_frame.raw_data.buffer = (uint8_t *)esp_h264_aligned_calloc(16, 1, WEBRTC_VIDEO_WIDTH * WEBRTC_VIDEO_HEIGHT, &out_frame.raw_data.len, MALLOC_CAP_SPIRAM);
+  if ((NULL == in_frame.raw_data.buffer) || (NULL == out_frame.raw_data.buffer)) {
+    SystemLog.AddEvent(LogLevel_Error, F("WebRTC: no memory for the video buffers"));
+    vTaskDelete(NULL);
+    return;
+  }
+  /* one thread (more threads lose memory), one slice, the YUV cache in the PSRAM */
+  esp_h264_enc_sw_tune.threads = 1;
+  esp_h264_enc_sw_tune.slices = 1;
+  esp_h264_enc_sw_tune.adaptive_quant = true;
+  esp_h264_enc_sw_tune.yuv_cache_internal = false;
+
+  const int64_t frame_us = 1000000 / WEBRTC_VIDEO_FPS;
+  int64_t next = 0;
+  int64_t stat_start = 0;
+  uint32_t stat_frames = 0;
+  uint64_t stat_bytes = 0;
+  bool camera_failed = false;
+
+  for (;;) {
+    const PeerConnectionState state = PcState;
+    const bool wanted = WebRtc_SessionWanted(state);
+
+    /* the camera follows the session: YUV from the offer on (the switch takes about 1 s, in parallel with ICE and DTLS) */
+    if ((false == wanted) || (true == camera_failed)) {
+      if (NULL != enc) {
+        esp_h264_enc_close(enc);
+        esp_h264_enc_del(enc);
+        enc = NULL;
+      }
+      if (true == SystemCamera.GetLiveVideo()) {
+        SystemCamera.StopLiveVideo();
+      }
+      StFps = 0;
+      StKbps = 0;
+      if (false == wanted) {
+        camera_failed = false;
+      }
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+    if (false == SystemCamera.GetLiveVideo()) {
+      if (false == SystemCamera.StartLiveVideo()) {
+        camera_failed = true;
+        HangupRequest = true;
+        continue;
+      }
+    }
+    if (PEER_CONNECTION_CONNECTED != state) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+      continue;
+    }
+
+    if (NULL == enc) {
+      /* a new encoder for each connection: it starts with an IDR frame (SPS, PPS) */
+      esp_h264_enc_cfg_sw_t cfg = {};
+      cfg.pic_type = ESP_H264_RAW_FMT_I420;
+      cfg.gop = WEBRTC_VIDEO_GOP;
+      cfg.fps = WEBRTC_VIDEO_FPS;
+      cfg.res.width = WEBRTC_VIDEO_WIDTH;
+      cfg.res.height = WEBRTC_VIDEO_HEIGHT;
+      cfg.rc.bitrate = WEBRTC_VIDEO_BITRATE;
+      cfg.rc.qp_min = 26;
+      cfg.rc.qp_max = 42;
+      esp_h264_err_t ret = esp_h264_enc_sw_new(&cfg, &enc);
+      if (ESP_H264_ERR_OK == ret) {
+        ret = esp_h264_enc_open(enc);
+      }
+      if (ESP_H264_ERR_OK != ret) {
+        SystemLog.AddEvent(LogLevel_Error, F("WebRTC: encoder init failed: "), String((int)ret));
+        if (NULL != enc) {
+          esp_h264_enc_del(enc);
+          enc = NULL;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        continue;
+      }
+      SystemLog.AddEvent(LogLevel_Info, F("WebRTC: encoder started, free internal RAM: "), String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
+      next = esp_timer_get_time();
+      stat_start = next;
+      stat_frames = 0;
+      stat_bytes = 0;
+    }
+
+    /* frame rate: WEBRTC_VIDEO_FPS, not faster */
+    int64_t now = esp_timer_get_time();
+    if (now < next) {
+      vTaskDelay(pdMS_TO_TICKS(((next - now) / 1000) + 1));
+      continue;
+    }
+    next += frame_us;
+    if (next < now) {
+      next = now + frame_us;
+    }
+
+    if (false == SystemCamera.LiveVideoGetFrameI420(in_frame.raw_data.buffer, WEBRTC_VIDEO_WIDTH, WEBRTC_VIDEO_HEIGHT)) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+
+    const int64_t t0 = esp_timer_get_time();
+    in_frame.pts = (uint32_t)(t0 / 1000);
+    esp_h264_err_t ret = esp_h264_enc_process(enc, &in_frame, &out_frame);
+    const int64_t t1 = esp_timer_get_time();
+    if (ESP_H264_ERR_OK != ret) {
+      SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: encoding failed: "), String((int)ret));
+      continue;
+    }
+
+    int sent = -1;
+    xSemaphoreTake(PcMutex, portMAX_DELAY);
+    if (NULL != Pc) {
+      sent = peer_connection_send_video(Pc, out_frame.raw_data.buffer, out_frame.length);
+    }
+    xSemaphoreGive(PcMutex);
+    if (sent < 0) {
+      StSendErrors++;
+    }
+
+    StFrames++;
+    StEncodeUs += (t1 - t0);
+    stat_frames++;
+    stat_bytes += out_frame.length;
+    if ((t1 - stat_start) >= 1000000) {
+      StFps = stat_frames * 1e6f / (t1 - stat_start);
+      StKbps = stat_bytes * 8e3f / (t1 - stat_start);
+      stat_frames = 0;
+      stat_bytes = 0;
+      stat_start = t1;
+    }
+  }
+}
+
+/**
+ * @brief Start: buffers, libpeer and the tasks, at the first session
+ * @return bool - true = OK
+ */
+static bool WebRtc_Start() {
+  if (true == Started) {
+    return true;
+  }
+  SdpBuf = (char *)heap_caps_calloc(1, WEBRTC_SDP_MAX_LEN, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  PcMutex = xSemaphoreCreateMutex();
+  CmdMutex = xSemaphoreCreateMutex();
+  CmdDone = xSemaphoreCreateBinary();
+  if ((NULL == SdpBuf) || (NULL == PcMutex) || (NULL == CmdMutex) || (NULL == CmdDone) || (0 != peer_init())) {
+    SystemLog.AddEvent(LogLevel_Error, F("WebRTC: init failed"));
+    return false;
+  }
+  if ((pdPASS != xTaskCreatePinnedToCore(WebRtc_TaskPeer, "WebRtcPeer", WEBRTC_PEER_STACK, NULL, 6, NULL, 0)) ||
+      (pdPASS != xTaskCreatePinnedToCore(WebRtc_TaskVideo, "WebRtcVideo", WEBRTC_VIDEO_STACK, NULL, 1, NULL, 1))) {
+    SystemLog.AddEvent(LogLevel_Error, F("WebRTC: tasks not created, free internal RAM: "), String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
+    return false;
+  }
+  Started = true;
+  SystemLog.AddEvent(LogLevel_Info, F("WebRTC: started, free internal RAM: "), String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
+  return true;
+}
+
+/**
+ * @brief Command for the peer task, wait for the result. Call with CmdMutex taken
+ */
+static bool WebRtc_Command(WebRtcCmd_enum i_cmd) {
+  xSemaphoreTake(CmdDone, 0);
+  Cmd = i_cmd;
+  if (pdTRUE != xSemaphoreTake(CmdDone, pdMS_TO_TICKS(WEBRTC_CMD_TIMEOUT))) {
+    SystemLog.AddEvent(LogLevel_Error, F("WebRTC: command timeout: "), String((int)i_cmd));
+    return false;
+  }
+  return CmdResult;
+}
+
+/**
+ * @brief New session (request of the viewer): the peer connection and its offer. An existing session ends
+ * @param const char *const * - STUN servers "stun:host:port"
+ * @param int - count of the STUN servers
+ * @param char * - output: SDP of the offer
+ * @param size_t - size of the output
+ * @return bool - true = offer created
+ */
+bool WebRtc_Offer(const char *const *i_stun, int i_count, char *o_sdp, size_t i_size) {
+  if (false == WebRtc_Start()) {
+    return false;
+  }
+  xSemaphoreTake(CmdMutex, portMAX_DELAY);
+  StunCount = (i_count < WEBRTC_STUN_SERVERS_MAX) ? i_count : WEBRTC_STUN_SERVERS_MAX;
+  for (int i = 0; i < StunCount; i++) {
+    strlcpy(StunUrls[i], i_stun[i], WEBRTC_STUN_URL_LEN);
+  }
+  bool ret = WebRtc_Command(WebRtcCmd_Offer);
+  if ((true == ret) && (strlen(SdpBuf) < i_size)) {
+    strlcpy(o_sdp, SdpBuf, i_size);
+  } else {
+    ret = false;
+  }
+  xSemaphoreGive(CmdMutex);
+  return ret;
+}
+
+/**
+ * @brief Answer of the viewer (SDP)
+ * @param const char * - SDP
+ * @return bool - true = set
+ */
+bool WebRtc_Answer(const char *i_sdp) {
+  if ((false == Started) || (strlen(i_sdp) >= WEBRTC_SDP_MAX_LEN)) {
+    return false;
+  }
+  xSemaphoreTake(CmdMutex, portMAX_DELAY);
+  strlcpy(SdpBuf, i_sdp, WEBRTC_SDP_MAX_LEN);
+  const bool ret = WebRtc_Command(WebRtcCmd_Answer);
+  xSemaphoreGive(CmdMutex);
+  return ret;
+}
+
+/**
+ * @brief Trickled ICE candidate of the viewer
+ * @param const char * - "a=candidate:..."
+ * @return bool - true = added
+ */
+bool WebRtc_Candidate(const char *i_candidate) {
+  if ((false == Started) || (strlen(i_candidate) >= sizeof(CandidateBuf))) {
+    return false;
+  }
+  xSemaphoreTake(CmdMutex, portMAX_DELAY);
+  strlcpy(CandidateBuf, i_candidate, sizeof(CandidateBuf));
+  const bool ret = WebRtc_Command(WebRtcCmd_Candidate);
+  xSemaphoreGive(CmdMutex);
+  return ret;
+}
+
+/**
+ * @brief End the session (stream status STOP from the server)
+ */
+void WebRtc_Hangup() {
+  if (false == Started) {
+    return;
+  }
+  xSemaphoreTake(CmdMutex, portMAX_DELAY);
+  WebRtc_Command(WebRtcCmd_Hangup);
+  xSemaphoreGive(CmdMutex);
+}
+
+/**
+ * @brief State of the live video
+ * @param WebRtcStatus_t * - output
+ */
+void WebRtc_GetStatus(WebRtcStatus_t *o_status) {
+  const PeerConnectionState state = PcState;
+  const bool connected = (PEER_CONNECTION_CONNECTED == state);
+  const uint32_t frames = StFrames;
+  o_status->State = peer_connection_state_to_string(state);
+  o_status->Live = SystemCamera.GetLiveVideo();
+  o_status->Sessions = Sessions;
+  o_status->ConnectedSec = (true == connected) ? (uint32_t)((esp_timer_get_time() - ConnectedSince) / 1000000) : 0;
+  o_status->Fps = StFps;
+  o_status->Kbps = StKbps;
+  o_status->EncodeMs = (frames > 0) ? (StEncodeUs / 1000.0f / frames) : 0.0f;
+  o_status->Frames = frames;
+  o_status->SendErrors = StSendErrors;
+}
+
+#else
+
+bool WebRtc_Offer(const char *const *, int, char *, size_t) {
+  return false;
+}
+bool WebRtc_Answer(const char *) {
+  return false;
+}
+bool WebRtc_Candidate(const char *) {
+  return false;
+}
+void WebRtc_Hangup() {
+}
+void WebRtc_GetStatus(WebRtcStatus_t *o_status) {
+  *o_status = {};
+  o_status->State = "off";
+}
+
+#endif
+
+/* EOF */

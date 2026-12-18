@@ -27,6 +27,7 @@
 #include "socketio_features.h"
 #include "../wifi/mdns_name.h"
 #include "sio_control.h"
+#include "../webrtc/webrtc.h"
 
 SocketIoComm SystemSocketIo;
 
@@ -51,6 +52,8 @@ SocketIoComm::SocketIoComm() {
   LastCheckTime = 0;
   AuthToken = "";
   RequestId[0] = '\0';
+  WebRtcRequestId[0] = '\0';
+  WebRtcSdp = NULL;
   Status = SOCKETIO_STATUS_WAITING;
   StatusAckCode = SOCKETIO_ACK_OK;
   StatusRetryInterval = 0;
@@ -71,6 +74,9 @@ void SocketIoComm::Init() {
   if (NULL == EncodeBuffer) {
     SystemLog.AddEvent(LogLevel_Error, F("Socket.IO: allocation of the message buffer failed"));
   }
+#if (true == WEBRTC_ENABLE)
+  WebRtcSdp = (char *)heap_caps_malloc(WEBRTC_SDP_MAX_LEN, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
 
   Client.SetCallback(SocketIoComm_ClientCallback);
   SystemLog.AddEvent(LogLevel_Info, "Socket.IO: server " + String(SOCKETIO_SERVER_HOST) + ":" + String(SOCKETIO_SERVER_PORT) + ", TLS: " + String((true == SOCKETIO_SERVER_TLS) ? "yes" : "no") + ", features: " + GetFeaturesJson());
@@ -406,6 +412,13 @@ bool SocketIoComm::SendStatus() {
     msg.system.rtsp_server.auth_enabled = camera_protocol_BooleanState_DISABLE;
   }
 
+  /* live video over WebRTC: on, running = a session is active */
+  if (true == SOCKETIO_FEATURES_WEB_RTC_COMMUNICATION) {
+    msg.system.has_webrtc = true;
+    msg.system.webrtc.mode = camera_protocol_WebrtcMode_WEBRTC_MODE_ON;
+    msg.system.webrtc.status = camera_protocol_BooleanState_ENABLE;
+  }
+
   /* the time from NTP with NTP_GTM_OFFSET_SEC (UTC), the timezone is not set from the server */
   msg.system.has_system_time = true;
   SioPbSetEncodeString(&msg.system.system_time.timezone, time_zone);
@@ -646,6 +659,8 @@ void SocketIoComm::HandleEvent(const SioPacket *i_packet, const uint8_t *i_data,
     HandleTrigger(i_packet, i_data, i_length);
   } else if (0 == strcmp(i_packet->Event, SOCKETIO_EVENT_CONFIGURATION)) {
     HandleConfiguration(i_packet, i_data, i_length);
+  } else if ((true == SOCKETIO_FEATURES_WEB_RTC_COMMUNICATION) && (0 == strcmp(i_packet->Event, SOCKETIO_EVENT_WEBRTC))) {
+    HandleWebRtc(i_packet, i_data, i_length);
   } else {
     SystemLog.AddEvent(LogLevel_Info, F("Socket.IO: unsupported event: "), String(i_packet->Event));
     SendAck(i_packet, i_data, i_length, SOCKETIO_ACK_ERROR_CAMERA_UNSUPPORTED_FEATURE);
@@ -1231,6 +1246,163 @@ String SocketIoComm::GetStatusText() {
     default:
       return F("Unknown");
   }
+}
+
+/**
+ * @brief ICE servers of the WebRTC request: only the STUN servers over UDP are used by the camera. libpeer sends all packets
+ *        from its host socket, a TURN relay of the camera does not work. The viewer uses its own TURN relay
+ */
+struct SioIceServers {
+  char Urls[WEBRTC_STUN_SERVERS_MAX][96];  ///< "stun:host:port"
+  int Count;                               ///< count of the STUN servers
+  int Turn;                                ///< count of the TURN endpoints (not used)
+};
+
+static bool SocketIoComm_DecodeIceEndpoint(pb_istream_t *stream, const pb_field_t *field, void **arg) {
+  SioIceServers *ice = (SioIceServers *)(*arg);
+  char address[64] = "";
+  SioPbStringBuffer address_buf = { address, sizeof(address) };
+  camera_protocol_IceEndpoint endpoint = camera_protocol_IceEndpoint_init_zero;
+  SioPbSetDecodeStringTrunc(&endpoint.address, &address_buf);
+  if (false == pb_decode(stream, camera_protocol_IceEndpoint_fields, &endpoint)) {
+    return false;
+  }
+  if (camera_protocol_SchemeType_SCHEME_TYPE_STUN != endpoint.scheme_type) {
+    ice->Turn++;
+    return true;
+  }
+  /* 5349 is the port of STUN over TLS: no answer over UDP, libpeer waits 2 s for it */
+  if ((ice->Count < WEBRTC_STUN_SERVERS_MAX) && ('\0' != address[0]) && (endpoint.port > 0) && (5349 != endpoint.port) &&
+      (camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_TCP != endpoint.transport_protocol) &&
+      (camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_TLS != endpoint.transport_protocol)) {
+    snprintf(ice->Urls[ice->Count], sizeof(ice->Urls[0]), "stun:%s:%lu", address, (unsigned long)endpoint.port);
+    ice->Count++;
+  }
+  return true;
+}
+
+static bool SocketIoComm_DecodeIceServer(pb_istream_t *stream, const pb_field_t *field, void **arg) {
+  /* username and credential (TURN) are not decoded */
+  camera_protocol_IceServer server = camera_protocol_IceServer_init_zero;
+  server.endpoints.funcs.decode = SocketIoComm_DecodeIceEndpoint;
+  server.endpoints.arg = *arg;
+  return pb_decode(stream, camera_protocol_IceServer_fields, &server);
+}
+
+/**
+ * @brief WebRTC signaling of the live video (event "webrtc", protobuf WebRtc). The viewer (browser, app) sends REQUEST, the camera
+ *        answers with OFFER: the same request_id, the full SDP in sdp.candidate, mid "0". Then the viewer sends ANSWER (SDP) and
+ *        CANDIDATE ("a=candidate:...", trickled). The candidates of the camera are in the SDP. webrtc_stream_status STOP ends the session.
+ *        One viewer at a time: a new REQUEST replaces the session. Messages of other requests are ignored
+ *
+ * @param const SioPacket * - packet
+ * @param const uint8_t * - protobuf WebRtc
+ * @param size_t - data length
+ * @return none
+ */
+void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data, size_t i_length) {
+  if ((NULL == i_data) || (NULL == WebRtcSdp)) {
+    SendAck(i_packet, i_data, i_length, SOCKETIO_ACK_ERROR_DECODE_MESSAGE);
+    return;
+  }
+
+  char request_id[SOCKETIO_REQUEST_ID_MAX_LEN] = "";
+  SioIceServers ice = {};
+  camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
+  SioPbStringBuffer request_id_buf = { request_id, sizeof(request_id) };
+  SioPbStringBuffer sdp_buf = { WebRtcSdp, WEBRTC_SDP_MAX_LEN };
+  WebRtcSdp[0] = '\0';
+  SioPbSetDecodeString(&msg.request_id, &request_id_buf);
+  SioPbSetDecodeString(&msg.sdp.candidate, &sdp_buf);
+  msg.ice_configuration.ice_servers.funcs.decode = SocketIoComm_DecodeIceServer;
+  msg.ice_configuration.ice_servers.arg = &ice;
+
+  pb_istream_t stream = pb_istream_from_buffer(i_data, i_length);
+  if (false == pb_decode(&stream, camera_protocol_WebRtc_fields, &msg)) {
+    SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: decoding failed: "), String(PB_GET_ERROR(&stream)));
+    SendAck(i_packet, i_data, i_length, SOCKETIO_ACK_ERROR_DECODE_MESSAGE);
+    return;
+  }
+  SendAck(i_packet, i_data, i_length, SOCKETIO_ACK_OK);
+
+  /* the request id only shortened in the log */
+  const String request = String(request_id).substring(0, 8);
+  const bool current = ('\0' != request_id[0]) && (0 == strcmp(request_id, WebRtcRequestId));
+
+  if (camera_protocol_WebRtcStreamStatus_WEBRTC_STREAM_STATUS_STOP == msg.webrtc_stream_status) {
+    SystemLog.AddEvent(LogLevel_Info, F("WebRTC: stop from the server, request "), request);
+    WebRtcRequestId[0] = '\0';
+    WebRtc_Hangup();
+    return;
+  }
+
+  switch (msg.message_type) {
+    case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_REQUEST: {
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN (not used), video quality " +
+                                          String(msg.video_settings.video_quality) + ", fps " + String(msg.video_settings.video_fps));
+      if ('\0' == request_id[0]) {
+        break;
+      }
+      strlcpy(WebRtcRequestId, request_id, sizeof(WebRtcRequestId));
+      const char *urls[WEBRTC_STUN_SERVERS_MAX];
+      for (int i = 0; i < ice.Count; i++) {
+        urls[i] = ice.Urls[i];
+      }
+      if ((false == WebRtc_Offer(urls, ice.Count, WebRtcSdp, WEBRTC_SDP_MAX_LEN)) || (false == SendWebRtcOffer(WebRtcSdp))) {
+        SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: offer failed, request "), request);
+        WebRtcRequestId[0] = '\0';
+      }
+      break;
+    }
+
+    case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_ANSWER:
+      if ((true == current) && ('\0' != WebRtcSdp[0])) {
+        SystemLog.AddEvent(LogLevel_Info, F("WebRTC: answer, request "), request);
+        WebRtc_Answer(WebRtcSdp);
+      } else {
+        SystemLog.AddEvent(LogLevel_Info, F("WebRTC: answer of another request ignored: "), request);
+      }
+      break;
+
+    case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_CANDIDATE: {
+      /* only UDP. libpeer expects "a=candidate:...", the browser sends it in this form */
+      const bool udp = (NULL != strstr(WebRtcSdp, " udp ")) || (NULL != strstr(WebRtcSdp, " UDP "));
+      if ((true == current) && (true == udp) && (strlen(WebRtcSdp) < (WEBRTC_CANDIDATE_MAX_LEN - 2))) {
+        char candidate[WEBRTC_CANDIDATE_MAX_LEN];
+        snprintf(candidate, sizeof(candidate), "%s%s", (0 == strncmp(WebRtcSdp, "a=", 2)) ? "" : "a=", WebRtcSdp);
+        const bool added = WebRtc_Candidate(candidate);
+        if (SystemLog.GetLogLevel() >= LogLevel_Verbose) {
+          const char *typ = strstr(candidate, " typ ");
+          SystemLog.AddEvent(LogLevel_Verbose, "WebRTC: candidate " + String((NULL != typ) ? String(typ + 5).substring(0, 5) : String("?")) + (added ? " added" : " not usable"));
+        }
+      }
+      break;
+    }
+
+    default:
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: message type " + String(msg.message_type) + " ignored, request " + request);
+      break;
+  }
+}
+
+/**
+ * @brief Offer of the camera for the current WebRTC request
+ *
+ * @param const char * - SDP of the offer
+ * @return bool - true = sent
+ */
+bool SocketIoComm::SendWebRtcOffer(const char *i_sdp) {
+  String fingerprint = Connect.GetFingerprint();
+  camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
+  SioPbSetEncodeString(&msg.camera_token, AuthToken.c_str());
+  SioPbSetEncodeString(&msg.request_id, WebRtcRequestId);
+  SioPbSetEncodeString(&msg.fingerprint, fingerprint.c_str());
+  msg.has_sdp = true;
+  SioPbSetEncodeString(&msg.sdp.candidate, i_sdp);
+  SioPbSetEncodeString(&msg.sdp.mid, "0");
+  msg.message_type = camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_OFFER;
+  msg.client_type = camera_protocol_WebRtcClientType_WEBRTC_CLIENT_TYPE_CAMERA;
+  return (SendMessage(SOCKETIO_EVENT_WEBRTC, camera_protocol_WebRtc_fields, &msg) >= 0);
 }
 
 /* EOF */

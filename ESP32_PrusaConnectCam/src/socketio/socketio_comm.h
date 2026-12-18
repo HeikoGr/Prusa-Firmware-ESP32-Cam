@@ -33,6 +33,7 @@
 #define SOCKETIO_EVENT_FEATURES           "features"               ///< socket.io event for features
 #define SOCKETIO_EVENT_TRIGGER            "trigger"                ///< socket.io event for trigger
 #define SOCKETIO_EVENT_PROTOBUF_VERSION   "protobuf_version"       ///< socket.io event for protobuf version
+#define SOCKETIO_EVENT_WEBRTC             "webrtc"                 ///< socket.io event for the WebRTC signaling (live video)
 
 /**
  * @brief acknowledgment codes, the same as in Prusa-Cam
@@ -79,6 +80,8 @@ private:
   unsigned long LastCheckTime;                   ///< time of the last check of WiFi and token [ms]
   String AuthToken;                              ///< token used for the connection
   char RequestId[SOCKETIO_REQUEST_ID_MAX_LEN];   ///< request ID from the trigger, sent back in the response
+  char WebRtcRequestId[SOCKETIO_REQUEST_ID_MAX_LEN];  ///< request ID of the current WebRTC session (live video)
+  char *WebRtcSdp;                               ///< SDP / candidate of the WebRTC message, WEBRTC_SDP_MAX_LEN, PSRAM
 
   /* status for the web page. Written only by the task SocketIo, read by the web server, therefore only 32-bit values */
   volatile SocketIoStatus Status;                ///< status of the connection
@@ -106,6 +109,8 @@ private:
   void HandleEvent(const SioPacket *, const uint8_t *, size_t);
   void HandleTrigger(const SioPacket *, const uint8_t *, size_t);
   void HandleConfiguration(const SioPacket *, const uint8_t *, size_t);
+  void HandleWebRtc(const SioPacket *, const uint8_t *, size_t);
+  bool SendWebRtcOffer(const char *);
   int32_t CheckConfiguration(const camera_protocol_ServerToCamera *, const char *, const char *);
   void SetCameraName(const char *);
   void SetLightFlash(const camera_protocol_CameraControl *);

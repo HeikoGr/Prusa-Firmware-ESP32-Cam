@@ -66,6 +66,8 @@ Camera::Camera(Configuration* i_conf, Logs* i_log, int8_t i_FlashPin) {
   PhotoSending = false;
   ReinitRequest = false;
   CaptureRequest = false;
+  LiveVideo = false;
+  PhotoFromLiveVideo = false;
   CameraCaptureFailedCounter = 0;
   zoom = 100;
   panPos = 50;
@@ -1084,6 +1086,23 @@ bool Camera::HasSettingsPreset() {
 */
 void Camera::ReinitCameraModule() {
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+  if (true == LiveVideo) {
+    /* the live video runs in YUV with its own frame size: only the settings, the reinit with the new frame size and quality follows after the session */
+    log->AddEvent(LogLevel_Info, F("Camera reinit during the live video: settings only, the rest after the session"));
+    ApplyCameraCfg();
+    xSemaphoreGive(frameBufferSemaphore);
+    return;
+  }
+  ReinitLocked();
+  xSemaphoreGive(frameBufferSemaphore);
+}
+
+/**
+   @brief Reinit of the camera module in the photo mode (JPEG). Call with frameBufferSemaphore taken
+   @param none
+   @return none
+*/
+void Camera::ReinitLocked() {
   esp_err_t err = esp_camera_deinit();
   if (err != ESP_OK) {
     log->AddEvent(LogLevel_Warning, F("Camera error deinit camera module. Error: "), String(err, HEX));
@@ -1100,7 +1119,6 @@ void Camera::ReinitCameraModule() {
   StreamSkipFrames = 2;
   /* Re-init resets the sensor, so the AF firmware must be uploaded again */
   InitAutofocus();
-  xSemaphoreGive(frameBufferSemaphore);
 }
 
 /**
@@ -1196,6 +1214,51 @@ void Camera::CapturePhoto() {
 
   if (!xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY)) {
     log->AddEvent(LogLevel_Error, F("Failed to take frame buffer semaphore"));
+    return;
+  }
+
+  /* live video (WebRTC): the photo is the JPEG of the YUV frame of the video, in the frame size of the video */
+  if (true == LiveVideo) {
+    CameraCaptureSuccess = false;
+    if (true == CameraFlashEnable) {
+      SetFlashStatus(true);
+      delay(CameraFlashTime);
+    }
+    uint8_t *jpg = NULL;
+    size_t jpg_len = 0;
+    uint16_t w = 0, h = 0;
+    const bool ok = LiveCaptureJpeg(&jpg, &jpg_len, &w, &h);
+    if (true == CameraFlashEnable) {
+      SetFlashStatus(false);
+    }
+    if (true == ok) {
+      camera_fb_t jfb = {};
+      jfb.buf = jpg;
+      jfb.len = jpg_len;
+      jfb.width = w;
+      jfb.height = h;
+      jfb.format = PIXFORMAT_JPEG;
+      FrameBuffer = &jfb;
+      FrameBufferHeld = true;
+      PhotoExifData.header = NULL;
+      update_exif_from_cfg(GetExifOrientationTag());
+      get_exif_header(FrameBuffer, &PhotoExifData.header, &PhotoExifData.len);
+      PhotoExifData.offset = get_jpeg_data_offset(FrameBuffer);
+      if (true == KeepPhoto()) {
+        PhotoId = (0 == PhotoId) ? (esp_random() >> 8) + 1 : PhotoId + 1;
+        PhotoMillis = millis();
+        PhotoFromLiveVideo = true;
+        CameraCaptureSuccess = true;
+      }
+      /* not a frame buffer of the driver */
+      FrameBuffer = NULL;
+      FrameBufferHeld = false;
+      log->AddEventRoutine(LogLevel_Info, "Photo from the live video: " + String(jpg_len) + " B, " + String(w) + " x " + String(h));
+    } else {
+      log->AddEvent(LogLevel_Error, F("Camera capture failed! photo from the live video"));
+    }
+    free(jpg);
+    xSemaphoreGive(frameBufferSemaphore);
     return;
   }
 
@@ -1306,6 +1369,7 @@ void Camera::CapturePhoto() {
     /* random start, so that an open web page also notices the first photo after a restart */
     PhotoId = (0 == PhotoId) ? (esp_random() >> 8) + 1 : PhotoId + 1;
     PhotoMillis = millis();
+    PhotoFromLiveVideo = false;
     CameraCaptureSuccess = true;
   }
 
@@ -1336,6 +1400,31 @@ void Camera::CapturePhoto() {
 bool Camera::CaptureStream(uint8_t **io_buf, size_t *io_size, size_t *o_len) {
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
   ReturnFrameBufferToDriver();
+
+  /* live video (WebRTC): the stream gets the JPEG of the YUV frame of the video */
+  if (true == LiveVideo) {
+    uint8_t *jpg = NULL;
+    size_t jpg_len = 0;
+    uint16_t w = 0, h = 0;
+    bool ret = LiveCaptureJpeg(&jpg, &jpg_len, &w, &h);
+    if (true == ret) {
+      if (*io_size < jpg_len) {
+        heap_caps_free(*io_buf);
+        *io_size = jpg_len + (jpg_len / 4);
+        *io_buf = (uint8_t *)heap_caps_malloc(*io_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      }
+      if (NULL != *io_buf) {
+        memcpy(*io_buf, jpg, jpg_len);
+        *o_len = jpg_len;
+      } else {
+        *io_size = 0;
+        ret = false;
+      }
+    }
+    free(jpg);
+    xSemaphoreGive(frameBufferSemaphore);
+    return ret;
+  }
 
   const int maxAttempts = 5;
   for (int attempts = 0; attempts < maxAttempts; ) {
@@ -1549,6 +1638,9 @@ void Camera::StopStream() {
    @return framesize_t - frame size
 */
 framesize_t Camera::GetSensorFrameSize() {
+  if (true == LiveVideo) {
+    return WEBRTC_VIDEO_FRAMESIZE;
+  }
   if ((true == SensorStreamSize) && (StreamFrameSize <= FRAME_SIZE_VALUE_MAX) && (0 != (GetStreamFrameSizeSupported() & (1 << StreamFrameSize)))) {
     return TransformFrameSizeDataType(StreamFrameSize);
   }
@@ -1670,6 +1762,185 @@ bool Camera::KeepPhoto() {
     PhotoExifData.header = PhotoExifBuf;
   }
   return true;
+}
+
+/**
+   @brief JPEG (software) of the next YUV frame of the live video. Call with frameBufferSemaphore taken
+   @param uint8_t ** - JPEG, allocated by frame2jpg(), the caller releases it with free()
+   @param size_t * - JPEG length
+   @param uint16_t * - width
+   @param uint16_t * - height
+   @return bool - true = OK
+*/
+bool Camera::LiveCaptureJpeg(uint8_t **o_jpg, size_t *o_len, uint16_t *o_w, uint16_t *o_h) {
+  *o_jpg = NULL;
+  *o_len = 0;
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (NULL == fb) {
+    return false;
+  }
+  *o_w = fb->width;
+  *o_h = fb->height;
+  bool ret = frame2jpg(fb, WEBRTC_LIVE_JPEG_QUALITY, o_jpg, o_len);
+  esp_camera_fb_return(fb);
+  if (false == ret) {
+    free(*o_jpg);
+    *o_jpg = NULL;
+    *o_len = 0;
+  }
+  return ret;
+}
+
+/**
+   @brief Init of the camera driver for the live video: YUV422, WEBRTC_VIDEO_FRAMESIZE, two frame buffers. Without the restart after an error
+   @param none
+   @return bool - true = OK
+*/
+bool Camera::InitLiveVideoModule() {
+  camera_config_t cfg = CameraConfig;
+  cfg.pixel_format = PIXFORMAT_YUV422;
+  cfg.frame_size = WEBRTC_VIDEO_FRAMESIZE;
+  cfg.fb_count = 2;
+  cfg.grab_mode = CAMERA_GRAB_LATEST;
+  cfg.fb_location = CAMERA_FB_IN_PSRAM;
+  cfg.xclk_freq_hz = 20000000;  /* the PLL setting in StartLiveVideo() is measured with 20 MHz (experiments/h264-test) */
+  esp_err_t err = esp_camera_init(&cfg);
+  for (uint8_t i = 1; (ESP_OK != err) && (i < CAMERA_INIT_ATTEMPTS); i++) {
+    log->AddEvent(LogLevel_Warning, "Camera init for the live video failed. Error: " + String(err, HEX) + ", init again");
+    delay(CAMERA_INIT_RETRY_DELAY);
+    err = esp_camera_init(&cfg);
+  }
+  if (ESP_OK != err) {
+    log->AddEvent(LogLevel_Error, F("Camera init for the live video failed. Error: "), String(err, HEX));
+    return false;
+  }
+  sensor = esp_camera_sensor_get();
+  return (NULL != sensor);
+}
+
+/**
+   @brief Start the live video (WebRTC): the sensor switches to YUV422 with WEBRTC_VIDEO_FRAMESIZE. The photo, the timelapse and the
+          MJPEG stream get the JPEG of the YUV frame in the meantime. Takes about 1 s (init, settings, autofocus firmware)
+   @param none
+   @return bool - true = the live video runs
+*/
+bool Camera::StartLiveVideo() {
+  if (true == MegaCcmSensor) {
+    log->AddEvent(LogLevel_Warning, F("Live video: not supported with the MEGA_CCM sensor"));
+    return false;
+  }
+  xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+  if (true == LiveVideo) {
+    xSemaphoreGive(frameBufferSemaphore);
+    return true;
+  }
+  const uint32_t start = millis();
+  ReturnFrameBufferToDriver();
+  esp_camera_deinit();
+  FrameBufferHeld = false;
+  FrameBuffer = NULL;
+  delay(50);
+  if (false == InitLiveVideoModule()) {
+    /* back to the photo mode */
+    ReinitLocked();
+    xSemaphoreGive(frameBufferSemaphore);
+    return false;
+  }
+  LiveVideo = true;
+  ApplyCameraCfg();
+  InitAutofocus();
+  /* OV5640: the driver clocks the sensor in YUV mode slowly (QVGA 7.9 fps). SYSCLK 48 MHz, PCLK 16 MHz = 23.7 fps at 320x240.
+     After ApplyCameraCfg(): set_framesize() sets the PLL of the driver again */
+  if ((OV5640_PID == sensor->id.PID) && (NULL != sensor->set_pll)) {
+    sensor->set_pll(sensor, 0, 24, 1, 0, 1, 1, 1, 6);
+  }
+  StreamSkipFrames = 2;
+  xSemaphoreGive(frameBufferSemaphore);
+  log->AddEvent(LogLevel_Info, "Live video: camera in YUV " + String(WEBRTC_VIDEO_WIDTH) + "x" + String(WEBRTC_VIDEO_HEIGHT) + ", " + String(millis() - start) + " ms");
+  return true;
+}
+
+/**
+   @brief Stop the live video: the camera returns to the photo mode (JPEG, frame size and quality of the configuration), a new photo is requested
+   @param none
+   @return none
+*/
+void Camera::StopLiveVideo() {
+  xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+  if (false == LiveVideo) {
+    xSemaphoreGive(frameBufferSemaphore);
+    return;
+  }
+  const uint32_t start = millis();
+  LiveVideo = false;
+  ReinitLocked();
+  PhotoSettle = true;
+  CaptureRequest = true;
+  xSemaphoreGive(frameBufferSemaphore);
+  log->AddEvent(LogLevel_Info, "Live video: camera back in the photo mode, " + String(millis() - start) + " ms");
+}
+
+/**
+   @brief Next frame of the live video as I420 (YUV 4:2:0 planar) for the H.264 encoder. The chroma of the even lines
+   @param uint8_t * - output buffer, width * height * 3 / 2 B
+   @param uint16_t - width
+   @param uint16_t - height
+   @return bool - true = frame copied, false = no live video, no frame or other frame size
+*/
+bool Camera::LiveVideoGetFrameI420(uint8_t *o_buf, uint16_t i_w, uint16_t i_h) {
+  xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+  bool ret = false;
+  if (true == LiveVideo) {
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (NULL != fb) {
+      if ((fb->width == i_w) && (fb->height == i_h) && (PIXFORMAT_YUV422 == fb->format) && (fb->len >= ((size_t)i_w * i_h * 2))) {
+        const uint8_t *src = fb->buf;
+        uint8_t *y = o_buf;
+        uint8_t *u = o_buf + ((size_t)i_w * i_h);
+        uint8_t *v = u + ((size_t)(i_w / 2) * (i_h / 2));
+        for (uint16_t row = 0; row < i_h; row++) {
+          const uint8_t *p = src + ((size_t)row * i_w * 2);
+          if (0 == (row & 1)) {
+            for (uint16_t x = 0; x < i_w; x += 2) {
+              *y++ = p[0];
+              *u++ = p[1];
+              *y++ = p[2];
+              *v++ = p[3];
+              p += 4;
+            }
+          } else {
+            for (uint16_t x = 0; x < i_w; x += 2) {
+              *y++ = p[0];
+              *y++ = p[2];
+              p += 4;
+            }
+          }
+        }
+        ret = true;
+      }
+      esp_camera_fb_return(fb);
+    }
+  }
+  xSemaphoreGive(frameBufferSemaphore);
+  return ret;
+}
+
+/**
+   @brief Live video (WebRTC session) runs
+   @param none
+   @return bool - true = the sensor is in the YUV mode of the live video
+*/
+bool Camera::GetLiveVideo() {
+  return LiveVideo;
+}
+
+/**
+   @brief The last photo is from the live video (frame size of the video, not of the configuration)
+   @param none
+   @return bool - true = from the live video
+*/
+bool Camera::GetPhotoFromLiveVideo() {
+  return PhotoFromLiveVideo;
 }
 
 /**

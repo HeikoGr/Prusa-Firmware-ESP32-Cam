@@ -68,6 +68,8 @@ private:
   uint8_t tiltPos;           ///< tilt position 0..100 (50 = centred) for the zoom crop window
   bool ReinitRequest;        ///< reinit of the camera module requested (frame size, photo quality), done by the photo task
   bool CaptureRequest;       ///< photo requested from the web (Refresh Snapshot), captured by the photo task
+  bool PhotoFromLiveVideo;   ///< the last photo is from the live video (small frame size)
+  bool LiveVideo;            ///< WebRTC session: the sensor runs in YUV422 (WEBRTC_VIDEO_FRAMESIZE), photo and stream get JPEG from it (software)
 
   /* OV2640 camera module pinout and cfg*/
   camera_config_t CameraConfig;             ///< camera configuration
@@ -118,6 +120,9 @@ private:
   framesize_t GetSensorFrameSize();
   bool SetSensorStreamSize(bool);
   void MegaCcmSetup();
+  bool InitLiveVideoModule();
+  void ReinitLocked();
+  bool LiveCaptureJpeg(uint8_t **, size_t *, uint16_t *, uint16_t *);
 
 public:
   Camera(Configuration*, Logs*, int8_t);
@@ -157,6 +162,11 @@ public:
   bool GetStreamStatus();
   uint8_t GetStreamClients();
   bool GetCameraCaptureSuccess();
+  bool StartLiveVideo();
+  void StopLiveVideo();
+  bool LiveVideoGetFrameI420(uint8_t *, uint16_t, uint16_t);
+  bool GetLiveVideo();
+  bool GetPhotoFromLiveVideo();
 
   void StreamSetFrameSize(uint16_t);
   void StreamSetFrameFps(float);

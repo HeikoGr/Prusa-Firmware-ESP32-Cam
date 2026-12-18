@@ -17,6 +17,25 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.54 — 2026-12-18
+
+Compiled. Not tested on hardware yet.
+
+### Added
+- **Live video in Prusa Connect and the Prusa app** (WebRTC, H.264), only in the new ESP-IDF build (`idf/`, see
+  `idf/README.md`). The camera reports the feature `WebRtc`, answers the WebRTC request with its offer and sends
+  320×240 with 12 fps (software encoder esp_h264, libpeer). One viewer at a time.
+- During the live video the sensor runs in YUV 320×240. The photo for Prusa Connect, the MJPEG stream and the photos
+  on the SD card are 320×240 in this time (software JPEG); the timelapse video skips them. Afterwards the camera returns
+  to the configured resolution and takes a new photo.
+- `/status`: state of the live video under `webrtc`.
+- ESP-IDF build: a new firmware is marked as valid only after 60 s with WiFi; before, a restart returns to the previous
+  firmware.
+
+### Changed
+- `SOCKETIO_ENCODE_BUFFER_SIZE` 4096 (the offer is about 1 KB).
+- The arduino-cli build is unchanged (without WebRTC).
+
 ## 1.1.4-xiao-ov5640.53 — 2026-12-18
 
 Compiled. Not tested on hardware yet.
