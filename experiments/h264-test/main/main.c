@@ -1,8 +1,9 @@
 /*
  * H.264 test for the XIAO ESP32-S3 Sense with OV5640: camera (YUV422) -> software H.264 encoder (esp_h264, openh264)
  *
- * Measures the frame rate, the encoding time and the bit rate for several resolutions and input formats.
- * Results: http://<ip>/  H.264 streams: http://<ip>/h264?n=0..  Back to the previous firmware: http://<ip>/reboot
+ * Run 3: first the camera alone with several OV5640 PLL settings (sensor clock), then the encoder (one thread) with the
+ * fastest camera setting for each resolution. Measures the frame rate, the encoding time and the bit rate.
+ * Results: http://<ip>/  H.264 streams: /h264?n=0..  camera images: /jpg?n=0..  log: /log  back: /reboot
  *
  * Installed with the web update of the camera firmware. The image is NOT marked as valid: every reboot (also a crash,
  * no WiFi after 60 s, or 30 min after the start) returns to the previous firmware (bootloader app rollback).
@@ -33,16 +34,20 @@
 #include "esp_h264_enc_single_sw.h"
 #include "esp_h264_alloc.h"
 #include "esp_pthread.h"
+#include "img_converters.h"
 
 static const char *TAG = "h264test";
 
 /* ---------- configuration ---------- */
 #define TEST_SECONDS        15                 /* duration of one test [s] */
-#define CAPTURE_MAX         (768 * 1024)       /* H.264 stream kept for the download, for each test [B] */
+#define CAPTURE_MAX         (512 * 1024)       /* H.264 stream kept for the download, for each test [B] */
 #define WIFI_TIMEOUT_MS     60000              /* without WiFi: reboot = back to the previous firmware */
 #define AUTO_REBOOT_MS      (30 * 60 * 1000)   /* reboot after 30 min = back to the previous firmware */
 #define ENC_FPS             12                 /* frame rate requested by Prusa Connect (WebRTC, TURN) */
 #define ENC_GOP             12
+#define CAM_XCLK_HZ         20000000
+#define CAM_SETTLE_MS       800                /* after a PLL change: frames discarded */
+#define CAM_MEASURE_MS      3000               /* camera alone: measuring time for each PLL setting */
 
 /* configuration of the camera firmware: EEPROM emulation of Arduino (NVS namespace and blob "eeprom"), see mcu_cfg.h */
 #define EE_SSID_ADDR        130
@@ -66,6 +71,57 @@ static const char *TAG = "h264test";
 #define CAM_PIN_HREF  47
 #define CAM_PIN_PCLK  13
 
+/* OV5640 PLL (registers 0x3034..0x3037, 0x3108, 0x3824), the arguments of sensor->set_pll(), xclk 20 MHz.
+ * SYSCLK = xclk / pre_div * mul / sys_div * 2 / 5 / 4, PCLK = SYSCLK * 4 / root_div / pclk_div.
+ * The driver uses for YUV: QVGA..HVGA mul 8 (SYSCLK 16 MHz, PCLK 8 MHz), above HVGA mul 10, pre_div 2 (SYSCLK 10 MHz, PCLK 10 MHz).
+ * With binning (all sizes up to 1280x960) a frame takes 2060 x 984 SYSCLK: fps = SYSCLK / 2027040 */
+typedef struct {
+    const char *name;
+    framesize_t frame_size;
+    uint16_t width;
+    uint16_t height;
+    uint8_t mul;
+    uint8_t sys_div;
+    uint8_t pre_div;            /* register value: 1 = /1, 2 = /2, 3 = /3, 4 = /4 */
+    uint8_t root_div;           /* register value: 0 = /1, 1 = /2, 2 = /4, 3 = /8 */
+    uint8_t pclk_div;
+    /* results */
+    bool done;
+    char error[48];
+    float fps;
+    float luma;                 /* mean Y of the last frame (0..255): dark or garbage? */
+    uint32_t frames;
+    uint8_t *jpg;               /* last frame as JPEG */
+    size_t jpg_len;
+} cam_cfg_t;
+
+static cam_cfg_t cams[] = {
+    { .name = "QVGA std 16/8",  .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .mul = 8,  .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+    { .name = "QVGA 24/12",     .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .mul = 12, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+    { .name = "QVGA 32/8",      .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .mul = 16, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 8 },
+    { .name = "QVGA 32/16",     .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .mul = 16, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+    { .name = "QVGA 48/16",     .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .mul = 24, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 6 },
+    { .name = "VGA std 10/10",  .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .mul = 10, .sys_div = 1, .pre_div = 2, .root_div = 1, .pclk_div = 2 },
+    { .name = "VGA 24/12",      .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .mul = 12, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+    { .name = "VGA 32/16",      .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .mul = 16, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+    { .name = "VGA 48/24",      .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .mul = 24, .sys_div = 1, .pre_div = 1, .root_div = 1, .pclk_div = 4 },
+};
+#define CAM_COUNT (sizeof(cams) / sizeof(cams[0]))
+#define CAM_QVGA_STD  0
+#define CAM_BEST      (-1)      /* the fastest working PLL setting of the camera sweep for this resolution class */
+
+static float pll_sysclk_mhz(const cam_cfg_t *c)
+{
+    static const float pre_map[] = { 1, 1, 2, 3, 4, 1.5f, 6, 2.5f, 8 };
+    return (CAM_XCLK_HZ / 1e6f) / pre_map[c->pre_div] * c->mul / (c->sys_div ? c->sys_div : 1) * 2.0f / 5.0f / 4.0f;
+}
+
+static float pll_pclk_mhz(const cam_cfg_t *c)
+{
+    static const int root_map[] = { 1, 2, 4, 8 };
+    return pll_sysclk_mhz(c) * 4.0f / root_map[c->root_div] / c->pclk_div;
+}
+
 typedef struct {
     const char *name;
     framesize_t frame_size;
@@ -73,12 +129,11 @@ typedef struct {
     uint16_t height;
     esp_h264_raw_format_t format;
     uint32_t bitrate;           /* [bit/s] */
-    int threads;                /* openh264 threads */
-    int slices;                 /* slices per frame */
-    bool aq;                    /* adaptive quantization */
+    int cam;                    /* index in cams[] or CAM_BEST */
     /* results */
     bool done;
     char error[64];
+    int cam_used;               /* index in cams[] */
     float camera_fps;           /* camera alone, without the encoder */
     uint32_t frames;
     uint32_t idr_frames;
@@ -97,16 +152,16 @@ typedef struct {
 } test_t;
 
 static test_t tests[] = {
-    { .name = "QVGA I420 1T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 1, .slices = 1, .aq = true },
-    { .name = "QVGA I420 1T-AQ", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 1, .slices = 1, .aq = false },
-    { .name = "QVGA I420 2T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .threads = 2, .slices = 2, .aq = false },
-    { .name = "QVGA YUYV 2T",    .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 300000, .threads = 2, .slices = 2, .aq = false },
-    { .name = "HVGA I420 2T",    .frame_size = FRAMESIZE_HVGA, .width = 480, .height = 320, .format = ESP_H264_RAW_FMT_I420, .bitrate = 450000, .threads = 2, .slices = 2, .aq = false },
-    { .name = "VGA I420 2T",     .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000, .threads = 2, .slices = 2, .aq = false },
-    { .name = "VGA I420 1T",     .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000, .threads = 1, .slices = 1, .aq = false },
+    { .name = "QVGA I420 std",  .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .cam = CAM_QVGA_STD },
+    { .name = "QVGA I420 fast", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_I420, .bitrate = 300000, .cam = CAM_BEST },
+    { .name = "QVGA YUYV fast", .frame_size = FRAMESIZE_QVGA, .width = 320, .height = 240, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 300000, .cam = CAM_BEST },
+    { .name = "HVGA I420 fast", .frame_size = FRAMESIZE_HVGA, .width = 480, .height = 320, .format = ESP_H264_RAW_FMT_I420, .bitrate = 450000, .cam = CAM_BEST },
+    { .name = "VGA I420 fast",  .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_I420, .bitrate = 600000, .cam = CAM_BEST },
+    { .name = "VGA YUYV fast",  .frame_size = FRAMESIZE_VGA,  .width = 640, .height = 480, .format = ESP_H264_RAW_FMT_YUYV, .bitrate = 600000, .cam = CAM_BEST },
 };
 #define TEST_COUNT (sizeof(tests) / sizeof(tests[0]))
 
+static volatile int current_cam = -1;    /* camera sweep: -1 = not started, CAM_COUNT = done */
 static volatile int current_test = -1;   /* -1 = not started, TEST_COUNT = all done */
 static char ip_text[20] = "";
 static EventGroupHandle_t wifi_events;
@@ -240,7 +295,7 @@ static void append(char *buf, size_t size, size_t *pos, const char *fmt, ...)
 
 static esp_err_t root_handler(httpd_req_t *req)
 {
-    const size_t size = 6000;
+    const size_t size = 8000;
     char *buf = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
     if (NULL == buf) {
         return httpd_resp_send_500(req);
@@ -248,24 +303,44 @@ static esp_err_t root_handler(httpd_req_t *req)
     size_t pos = 0;
     const esp_app_desc_t *app = esp_app_get_description();
     append(buf, size, &pos, "H.264 test, ESP-IDF %s, %s %s\n", app->idf_ver, app->date, app->time);
-    append(buf, size, &pos, "CPU 240 MHz, caches I %d KB / D %d KB, line %d B, encoder: esp_h264 software (openh264), target %d fps, GOP %d\n",
+    append(buf, size, &pos, "Run 3. CPU 240 MHz, caches I %d KB / D %d KB, line %d B, encoder: esp_h264 software (openh264), 1 thread, target %d fps, GOP %d\n",
            CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE / 1024, CONFIG_ESP32S3_DATA_CACHE_SIZE / 1024, CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, ENC_FPS, ENC_GOP);
     append(buf, size, &pos, "uptime %" PRIu64 " s, free internal %u B, free PSRAM %u B\n",
            esp_timer_get_time() / 1000000ULL, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-    if (current_test < 0) {
+    if (current_cam < 0) {
         append(buf, size, &pos, "state: waiting for the start\n\n");
+    } else if (current_cam < (int)CAM_COUNT) {
+        append(buf, size, &pos, "state: camera sweep %d of %d (%s)\n\n", current_cam + 1, (int)CAM_COUNT, cams[current_cam].name);
+    } else if (current_test < 0) {
+        append(buf, size, &pos, "state: camera sweep done, encoder tests start\n\n");
     } else if (current_test < (int)TEST_COUNT) {
         append(buf, size, &pos, "state: running test %d of %d (%s), %d s each\n\n", current_test + 1, (int)TEST_COUNT, tests[current_test].name, TEST_SECONDS);
     } else {
         append(buf, size, &pos, "state: done. /reboot returns to the previous firmware (automatic after 30 min)\n\n");
     }
 
-    append(buf, size, &pos, "%-16s %7s %7s %8s %8s %8s %8s %8s %7s %5s %6s %9s %9s\n",
-           "test", "cam fps", "fps", "enc-only", "capt ms", "conv ms", "enc ms", "enc max", "kbit/s", "IDR", "PSRAM", "min int", "min PSRAM");
+    append(buf, size, &pos, "camera alone (YUV422, xclk %d MHz), PLL name = SYSCLK/PCLK [MHz]\n", CAM_XCLK_HZ / 1000000);
+    append(buf, size, &pos, "%-16s %7s %7s %7s %7s %7s %8s\n", "camera", "SYSCLK", "PCLK", "expect", "fps", "luma", "JPEG");
+    for (int i = 0; i < (int)CAM_COUNT; i++) {
+        cam_cfg_t *c = &cams[i];
+        float sys = pll_sysclk_mhz(c);
+        append(buf, size, &pos, "%-16s %7.1f %7.1f %7.1f ", c->name, sys, pll_pclk_mhz(c), sys * 1e6f / 2027040.0f);
+        if ('\0' != c->error[0]) {
+            append(buf, size, &pos, "error: %s\n", c->error);
+        } else if (false == c->done) {
+            append(buf, size, &pos, "%7s\n", (i == current_cam) ? "(running)" : "-");
+        } else {
+            append(buf, size, &pos, "%7.2f %7.0f %8u%s\n", c->fps, c->luma, (unsigned)c->jpg_len, (NULL != c->jpg) ? "" : " (none)");
+        }
+    }
+    append(buf, size, &pos, "expect: the frame rate from the sensor timing. luma: mean brightness of the last frame. Images: /jpg?n=0..%d\n\n", (int)CAM_COUNT - 1);
+
+    append(buf, size, &pos, "%-16s %-14s %7s %7s %8s %8s %8s %8s %8s %7s %5s %6s %9s %9s\n",
+           "test", "camera", "cam fps", "fps", "enc-only", "capt ms", "conv ms", "enc ms", "enc max", "kbit/s", "IDR", "PSRAM", "min int", "min PSRAM");
     for (int i = 0; i < (int)TEST_COUNT; i++) {
         test_t *t = &tests[i];
         if (('\0' != t->error[0])) {
-            append(buf, size, &pos, "%-16s error: %s (largest internal block %u B)\n", t->name, t->error, (unsigned)t->largest_internal);
+            append(buf, size, &pos, "%-16s error: %s (largest internal block %u B, see /log)\n", t->name, t->error, (unsigned)t->largest_internal);
             continue;
         }
         if ((0 == t->frames) || (0 == t->time_us)) {
@@ -273,14 +348,14 @@ static esp_err_t root_handler(httpd_req_t *req)
             continue;
         }
         float secs = t->time_us / 1e6f;
-        append(buf, size, &pos, "%-16s %7.1f %7.2f %8.2f %8.1f %8.1f %8.1f %8.1f %7.0f %5" PRIu32 " %6s %9u %9u%s\n",
-               t->name, t->camera_fps, t->frames / secs, 1e6f * t->frames / (float)t->encode_us,
+        append(buf, size, &pos, "%-16s %-14s %7.1f %7.2f %8.2f %8.1f %8.1f %8.1f %8.1f %7.0f %5" PRIu32 " %6s %9u %9u%s\n",
+               t->name, (t->cam_used >= 0) ? cams[t->cam_used].name : "?", t->camera_fps, t->frames / secs, 1e6f * t->frames / (float)t->encode_us,
                t->capture_us / 1000.0f / t->frames, t->convert_us / 1000.0f / t->frames, t->encode_us / 1000.0f / t->frames,
                t->encode_max_us / 1000.0f, (t->bytes * 8.0f / 1000.0f) / secs, t->idr_frames, t->in_psram ? "yes" : "no",
                (unsigned)t->min_free_internal, (unsigned)t->min_free_psram, t->done ? "" : " (running)");
     }
     append(buf, size, &pos, "\ncam fps: camera alone. fps: camera + conversion + encoder. enc-only: 1000 / enc ms, the encoder without waiting for the camera\n"
-           "1T/2T: openh264 threads (2T with 2 slices), -AQ / 2T: adaptive quantization off. ms: average for each frame. Log: /log\n");
+           "std: PLL of the driver, fast: the fastest camera setting above. ms: average for each frame. Log: /log\n");
     append(buf, size, &pos, "streams: /h264?n=0..%d (H.264 Annex B, the first %d KB)\n", (int)TEST_COUNT - 1, CAPTURE_MAX / 1024);
 
     httpd_resp_set_type(req, "text/plain");
@@ -302,6 +377,21 @@ static esp_err_t h264_handler(httpd_req_t *req)
     }
     httpd_resp_set_type(req, "video/h264");
     return httpd_resp_send(req, (const char *)tests[n].capture, tests[n].capture_len);
+}
+
+static esp_err_t jpg_handler(httpd_req_t *req)
+{
+    char query[16] = "";
+    char value[4] = "";
+    int n = -1;
+    if ((ESP_OK == httpd_req_get_url_query_str(req, query, sizeof(query))) && (ESP_OK == httpd_query_key_value(query, "n", value, sizeof(value)))) {
+        n = atoi(value);
+    }
+    if ((n < 0) || (n >= (int)CAM_COUNT) || (false == cams[n].done) || (NULL == cams[n].jpg)) {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no image");
+    }
+    httpd_resp_set_type(req, "image/jpeg");
+    return httpd_resp_send(req, (const char *)cams[n].jpg, cams[n].jpg_len);
 }
 
 static esp_err_t log_handler(httpd_req_t *req)
@@ -338,6 +428,7 @@ static void web_start(void)
         { .uri = "/h264",   .method = HTTP_GET, .handler = h264_handler },
         { .uri = "/reboot", .method = HTTP_GET, .handler = reboot_handler },
         { .uri = "/log",    .method = HTTP_GET, .handler = log_handler },
+        { .uri = "/jpg",    .method = HTTP_GET, .handler = jpg_handler },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(server, &uris[i]);
@@ -365,7 +456,7 @@ static esp_err_t camera_start(framesize_t frame_size)
         .pin_vsync = CAM_PIN_VSYNC,
         .pin_href = CAM_PIN_HREF,
         .pin_pclk = CAM_PIN_PCLK,
-        .xclk_freq_hz = 20000000,
+        .xclk_freq_hz = CAM_XCLK_HZ,
         .ledc_timer = LEDC_TIMER_0,
         .ledc_channel = LEDC_CHANNEL_0,
         .pixel_format = PIXFORMAT_YUV422,
@@ -386,6 +477,124 @@ static esp_err_t camera_start(framesize_t frame_size)
         s->set_hmirror(s, 1);
     }
     return ESP_OK;
+}
+
+static esp_err_t camera_set_pll(const cam_cfg_t *c)
+{
+    sensor_t *s = esp_camera_sensor_get();
+    if ((NULL == s) || (NULL == s->set_pll)) {
+        return ESP_FAIL;
+    }
+    /* set_pll(sensor, bypass, mul, sys_div, root_2x, pre_div, root_div (seld5), pclk_manual, pclk_div) */
+    return (0 == s->set_pll(s, 0, c->mul, c->sys_div, 0, c->pre_div, c->root_div, 1, c->pclk_div)) ? ESP_OK : ESP_FAIL;
+}
+
+/* camera alone with one PLL setting: frame rate, brightness, last frame as JPEG. The camera runs with c->frame_size */
+static void camera_measure(cam_cfg_t *c)
+{
+    if (ESP_OK != camera_set_pll(c)) {
+        snprintf(c->error, sizeof(c->error), "set_pll failed");
+        c->done = true;
+        return;
+    }
+    /* the frames of the old setting and the exposure */
+    int64_t start = esp_timer_get_time();
+    while ((esp_timer_get_time() - start) < (CAM_SETTLE_MS * 1000LL)) {
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (NULL != fb) {
+            esp_camera_fb_return(fb);
+        }
+    }
+    start = esp_timer_get_time();
+    camera_fb_t *last = NULL;
+    while ((esp_timer_get_time() - start) < (CAM_MEASURE_MS * 1000LL)) {
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (NULL == fb) {
+            continue;
+        }
+        c->frames++;
+        if ((fb->width != c->width) || (fb->height != c->height) || (fb->len != ((size_t)c->width * c->height * 2))) {
+            snprintf(c->error, sizeof(c->error), "frame %ux%u, %u B", fb->width, fb->height, (unsigned)fb->len);
+            esp_camera_fb_return(fb);
+            break;
+        }
+        if (NULL != last) {
+            esp_camera_fb_return(last);
+        }
+        last = fb;
+    }
+    c->fps = c->frames / ((esp_timer_get_time() - start) / 1e6f);
+    if (NULL != last) {
+        uint64_t sum = 0;
+        for (size_t i = 0; i < last->len; i += 2) {
+            sum += last->buf[i];
+        }
+        c->luma = sum / (float)(last->len / 2);
+        if (false == frame2jpg(last, 80, &c->jpg, &c->jpg_len)) {
+            c->jpg = NULL;
+            c->jpg_len = 0;
+        }
+        esp_camera_fb_return(last);
+    } else if ('\0' == c->error[0]) {
+        snprintf(c->error, sizeof(c->error), "no frame");
+    }
+    ESP_LOGI(TAG, "camera %s: SYSCLK %.1f MHz, PCLK %.1f MHz, %.2f fps (expected %.2f), luma %.0f, %s",
+             c->name, pll_sysclk_mhz(c), pll_pclk_mhz(c), c->fps, pll_sysclk_mhz(c) * 1e6f / 2027040.0f, c->luma, c->error);
+    c->done = true;
+}
+
+static void camera_sweep(void)
+{
+    framesize_t running = FRAMESIZE_INVALID;
+    for (int i = 0; i < (int)CAM_COUNT; i++) {
+        current_cam = i;
+        cam_cfg_t *c = &cams[i];
+        if (c->frame_size != running) {
+            if (FRAMESIZE_INVALID != running) {
+                esp_camera_deinit();
+                running = FRAMESIZE_INVALID;
+            }
+            if (ESP_OK != camera_start(c->frame_size)) {
+                snprintf(c->error, sizeof(c->error), "camera init failed");
+                c->done = true;
+                continue;
+            }
+            running = c->frame_size;
+        }
+        camera_measure(c);
+    }
+    if (FRAMESIZE_INVALID != running) {
+        esp_camera_deinit();
+    }
+    current_cam = CAM_COUNT;
+}
+
+/* the fastest working camera setting for this frame size: QVGA settings for QVGA..HVGA, VGA settings above */
+static int camera_best(framesize_t frame_size)
+{
+    framesize_t cls = (frame_size > FRAMESIZE_HVGA) ? FRAMESIZE_VGA : FRAMESIZE_QVGA;
+    int best = -1;
+    for (int i = 0; i < (int)CAM_COUNT; i++) {
+        cam_cfg_t *c = &cams[i];
+        float expected = pll_sysclk_mhz(c) * 1e6f / 2027040.0f;
+        /* no error, not black or white, no dropped frames (at least 85 % of the sensor frame rate) */
+        if ((c->frame_size != cls) || (false == c->done) || ('\0' != c->error[0]) || (c->luma < 8.0f) || (c->luma > 250.0f) || (c->fps < (0.85f * expected))) {
+            continue;
+        }
+        if ((best < 0) || (c->fps > cams[best].fps)) {
+            best = i;
+        }
+    }
+    if (best < 0) {
+        /* nothing faster works: the driver setting */
+        best = (FRAMESIZE_VGA == cls) ? 5 : CAM_QVGA_STD;
+    }
+    return best;
+}
+
+static void h264_trace(void *ctx, int level, const char *msg)
+{
+    ESP_LOGW("openh264", "%d: %s", level, msg);
 }
 
 /* YUYV (YUV422 packed) -> I420 (YUV420 planar), chroma of the even lines */
@@ -432,9 +641,15 @@ static void run_test(test_t *t)
     esp_h264_enc_in_frame_t in_frame = { 0 };
     esp_h264_enc_out_frame_t out_frame = { 0 };
 
+    t->cam_used = (CAM_BEST == t->cam) ? camera_best(t->frame_size) : t->cam;
     if (ESP_OK != camera_start(t->frame_size)) {
         snprintf(t->error, sizeof(t->error), "camera init failed");
+        t->done = true;
         return;
+    }
+    if (ESP_OK != camera_set_pll(&cams[t->cam_used])) {
+        snprintf(t->error, sizeof(t->error), "set_pll failed");
+        goto end;
     }
 
     /* camera alone: frame rate, the exposure settles in the meantime */
@@ -481,18 +696,18 @@ static void run_test(test_t *t)
         goto end;
     }
 
-    esp_h264_enc_sw_tune.threads = t->threads;
-    esp_h264_enc_sw_tune.slices = t->slices;
-    esp_h264_enc_sw_tune.adaptive_quant = t->aq;
+    /* one thread: the threads of the prebuilt openh264 gave no output in run 2 */
+    esp_h264_enc_sw_tune.threads = 1;
+    esp_h264_enc_sw_tune.slices = 1;
+    esp_h264_enc_sw_tune.adaptive_quant = true;
     esp_h264_enc_sw_tune.yuv_cache_internal = true;
-    /* threads of openh264 (pthread): larger stack than the default 3 KB, on any core */
-    esp_pthread_cfg_t pcfg = esp_pthread_get_default_config();
-    pcfg.stack_size = 12 * 1024;
-    pcfg.prio = 5;
-    pcfg.pin_to_core = -1;
-    esp_pthread_set_cfg(&pcfg);
+    esp_h264_enc_sw_tune.trace_level = 4;   /* WELS_LOG_INFO during the initialization: why an init fails */
+    esp_h264_enc_sw_tune.trace_cb = h264_trace;
     t->largest_internal = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-    ESP_LOGI(TAG, "%s: encoder init, largest internal block %u B, free PSRAM %u B", t->name, (unsigned)t->largest_internal, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    ESP_LOGI(TAG, "%s: camera %s, encoder init, input %u B in %s, free internal %u B (largest block %u B), free PSRAM %u B (largest block %u B)",
+             t->name, cams[t->cam_used].name, (unsigned)in_len, t->in_psram ? "PSRAM" : "internal RAM",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)t->largest_internal,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
 
     esp_h264_err_t ret = esp_h264_enc_sw_new(&cfg, &enc);
     if (ESP_H264_ERR_OK == ret) {
@@ -500,6 +715,7 @@ static void run_test(test_t *t)
     }
     if (ESP_H264_ERR_OK != ret) {
         snprintf(t->error, sizeof(t->error), "encoder init failed: %d", ret);
+        ESP_LOGE(TAG, "%s: encoder init failed: %d", t->name, ret);
         goto end;
     }
     update_min_heap(t);
@@ -569,6 +785,7 @@ end:
 
 static void test_task(void *arg)
 {
+    camera_sweep();
     for (int i = 0; i < (int)TEST_COUNT; i++) {
         current_test = i;
         ESP_LOGI(TAG, "test %s", tests[i].name);

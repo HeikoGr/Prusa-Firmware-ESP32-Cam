@@ -1,6 +1,6 @@
 diff -ru a/sw/include/esp_h264_enc_single_sw.h b/sw/include/esp_h264_enc_single_sw.h
---- a/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:12:47.956168766 +0000
-+++ b/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:12:47.960168777 +0000
+--- a/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:35:21.315682600 +0000
++++ b/components/esp_h264/sw/include/esp_h264_enc_single_sw.h	2026-12-18 15:35:21.323682621 +0000
 @@ -6,6 +6,8 @@
  
  #pragma once
@@ -10,7 +10,7 @@ diff -ru a/sw/include/esp_h264_enc_single_sw.h b/sw/include/esp_h264_enc_single_
  #include "esp_h264_enc_single.h"
  #include "esp_h264_enc_param.h"
  
-@@ -23,6 +25,18 @@
+@@ -23,6 +25,20 @@
   */
  typedef esp_h264_enc_cfg_t esp_h264_enc_cfg_sw_t;
  
@@ -22,6 +22,8 @@ diff -ru a/sw/include/esp_h264_enc_single_sw.h b/sw/include/esp_h264_enc_single_
 +    int  slices;              /*<! slices per frame, > 1 = SM_FIXEDSLCNUM_SLICE */
 +    bool adaptive_quant;      /*<! openh264 bEnableAdaptiveQuant */
 +    bool yuv_cache_internal;  /*<! YUYV input: I420 cache in internal RAM when it fits */
++    int  trace_level;         /*<! openh264 log level during the initialization (WELS_LOG_*), 0 = default */
++    void (*trace_cb)(void *ctx, int level, const char *msg);  /*<! receives the openh264 log, NULL = stderr */
 +} esp_h264_enc_sw_tune_t;
 +
 +extern esp_h264_enc_sw_tune_t esp_h264_enc_sw_tune;
@@ -30,14 +32,14 @@ diff -ru a/sw/include/esp_h264_enc_single_sw.h b/sw/include/esp_h264_enc_single_
  /**
   * @brief  This function is used to create a new instance of the `esp_h264_enc_t` data structure,
 diff -ru a/sw/src/esp_h264_enc_single_sw.c b/sw/src/esp_h264_enc_single_sw.c
---- a/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:12:47.960168777 +0000
-+++ b/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:12:47.964168788 +0000
+--- a/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:35:21.315682600 +0000
++++ b/components/esp_h264/sw/src/esp_h264_enc_single_sw.c	2026-12-18 15:35:21.323682621 +0000
 @@ -24,6 +24,9 @@
      int                   wxh_q;
  } esp_h264_enc_sw_handle_t;
  
 +/* Tuning for the test (h264-test): threads, slices, adaptive quantization, YUV cache in internal RAM */
-+esp_h264_enc_sw_tune_t esp_h264_enc_sw_tune = { .threads = 1, .slices = 1, .adaptive_quant = true, .yuv_cache_internal = false };
++esp_h264_enc_sw_tune_t esp_h264_enc_sw_tune = { .threads = 1, .slices = 1, .adaptive_quant = true, .yuv_cache_internal = false, .trace_level = 0, .trace_cb = NULL };
 +
  static void fill_enc_param(SEncParamExt *sParam, const esp_h264_enc_cfg_sw_t *cfg)
  {
@@ -73,7 +75,27 @@ diff -ru a/sw/src/esp_h264_enc_single_sw.c b/sw/src/esp_h264_enc_single_sw.c
      sParam->sSpatialLayers[0].iDLayerQp = (sParam->iMaxQp + sParam->iMinQp) >> 1;
  }
  
-@@ -229,7 +238,13 @@
+@@ -212,7 +221,19 @@
+     (*(sw_hd->pPtrEnc))->GetDefaultParams(sw_hd->pPtrEnc, &sSvcParam);
+     fill_enc_param(&sSvcParam, cfg);
+     sw_hd->pic_type = cfg->pic_type;
++    if (esp_h264_enc_sw_tune.trace_cb) {
++        WelsTraceCallback trace_cb = (WelsTraceCallback)esp_h264_enc_sw_tune.trace_cb;
++        (*(sw_hd->pPtrEnc))->SetOption(sw_hd->pPtrEnc, ENCODER_OPTION_TRACE_CALLBACK, &trace_cb);
++    }
++    if (esp_h264_enc_sw_tune.trace_level > 0) {
++        int trace_level = esp_h264_enc_sw_tune.trace_level;
++        (*(sw_hd->pPtrEnc))->SetOption(sw_hd->pPtrEnc, ENCODER_OPTION_TRACE_LEVEL, &trace_level);
++    }
+     int iEncFrames = (*(sw_hd->pPtrEnc))->InitializeExt(sw_hd->pPtrEnc, &sSvcParam);
++    if (esp_h264_enc_sw_tune.trace_level > 0) {
++        int trace_level = WELS_LOG_WARNING;
++        (*(sw_hd->pPtrEnc))->SetOption(sw_hd->pPtrEnc, ENCODER_OPTION_TRACE_LEVEL, &trace_level);
++    }
+     switch (iEncFrames) {
+     case cmResultSuccess:
+         break;
+@@ -229,7 +250,13 @@
      }
      if (sw_hd->pic_type != ESP_H264_RAW_FMT_I420) {
          uint32_t yuv_cache_size = (uint32_t)cfg->res.height * cfg->res.width * 3U / 2U;
