@@ -121,6 +121,7 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define WEBRTC_VIDEO_FPS              12                      ///< frame rate, requested by Prusa Connect
 #define WEBRTC_VIDEO_GOP              12                      ///< an IDR frame every second: a lost packet is repaired quickly
 #define WEBRTC_VIDEO_BITRATE          300000                  ///< target bit rate [bit/s]
+#define LIVE_VIDEO_PENDING_TIMEOUT    5000                    ///< a photo is skipped at most this long after a live video request [ms]
 #define WEBRTC_TURN_ENABLE            false                   ///< own TURN relay of the camera (UDP). Prusa answers 486 (allocation quota reached): off
 #define WEBRTC_STUN_SERVERS_MAX       1                       ///< STUN servers of the request used by the camera (the Google servers have one address, a missing answer costs 2 s)
 #define WEBRTC_CONNECT_TIMEOUT        30000                   ///< a session without the connection is ended after this time [ms]

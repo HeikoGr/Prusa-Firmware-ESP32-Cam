@@ -412,7 +412,9 @@ bool WebRtc_Offer(const char *const *i_stun, int i_count, const char *i_turn_url
   }
   /* the camera starts the switch to YUV now (about 1 s), a photo in progress ends its settling */
   LivePrepare = true;
-  SystemCamera.SetLiveVideoPending(true);
+  if (false == SystemCamera.GetLiveVideo()) {
+    SystemCamera.SetLiveVideoPending(true);
+  }
   xSemaphoreTake(CmdMutex, portMAX_DELAY);
   StunCount = (i_count < WEBRTC_STUN_SERVERS_MAX) ? i_count : WEBRTC_STUN_SERVERS_MAX;
   for (int i = 0; i < StunCount; i++) {

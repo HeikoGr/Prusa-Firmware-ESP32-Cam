@@ -68,6 +68,7 @@ Camera::Camera(Configuration* i_conf, Logs* i_log, int8_t i_FlashPin) {
   CaptureRequest = false;
   LiveVideo = false;
   LiveVideoPending = false;
+  LiveVideoPendingMillis = 0;
   PhotoFromLiveVideo = false;
   CameraCaptureFailedCounter = 0;
   zoom = 100;
@@ -1219,7 +1220,7 @@ void Camera::CapturePhoto() {
   }
 
   /* the live video starts in a moment: no photo now (about 1-3 s at full resolution), the next photo comes from the live video */
-  if ((true == LiveVideoPending) && (false == LiveVideo)) {
+  if ((true == IsLiveVideoPending()) && (false == LiveVideo)) {
     CameraCaptureSuccess = false;
     xSemaphoreGive(frameBufferSemaphore);
     log->AddEvent(LogLevel_Info, F("Photo skipped: the live video starts"));
@@ -1279,7 +1280,7 @@ void Camera::CapturePhoto() {
     PhotoSettle = false;
     /* frames with the old size, and then the exposure settles */
     const uint32_t start = millis();
-    for (int i = 0; (i < 12) && (false == LiveVideoPending) && ((i < 3) || ((millis() - start) < STREAM_PHOTO_SETTLE_TIME)); i++) {
+    for (int i = 0; (i < 12) && (false == IsLiveVideoPending()) && ((i < 3) || ((millis() - start) < STREAM_PHOTO_SETTLE_TIME)); i++) {
       camera_fb_t *frame = esp_camera_fb_get();
       if (NULL == frame) {
         break;
@@ -1300,12 +1301,13 @@ void Camera::CapturePhoto() {
 
   /* Capturing a training photo. Without this sequence, the camera will not obtain the current photo but photo from the previous cycle.
      Not when the live video waits: then the photo can be one frame older */
-  FrameBuffer = (true == LiveVideoPending) ? NULL : esp_camera_fb_get();
+  const bool live_pending = IsLiveVideoPending();
+  FrameBuffer = (true == live_pending) ? NULL : esp_camera_fb_get();
   FrameBufferHeld = (NULL != FrameBuffer);
   if (FrameBuffer) {
     ReturnFrameBufferToDriver();
     log->AddEvent(LogLevel_Verbose, F("Camera capture training photo"));
-  } else if (false == LiveVideoPending) {
+  } else if (false == live_pending) {
     esp_camera_fb_return(FrameBuffer);
     log->AddEvent(LogLevel_Error, F("Camera capture failed training photo"));
     //ReinitCameraModule();
@@ -1879,7 +1881,20 @@ bool Camera::StartLiveVideo() {
    @return none
 */
 void Camera::SetLiveVideoPending(bool i_data) {
+  LiveVideoPendingMillis = millis();
   LiveVideoPending = i_data;
+}
+
+/**
+   @brief A live video request is waiting for the camera. Only for a few seconds: a request that does not start the
+          live video (the camera was already live, the offer failed) must not stop the photos
+   @return bool - true = pending
+*/
+bool Camera::IsLiveVideoPending() {
+  if ((true == LiveVideoPending) && ((millis() - LiveVideoPendingMillis) > LIVE_VIDEO_PENDING_TIMEOUT)) {
+    LiveVideoPending = false;
+  }
+  return LiveVideoPending;
 }
 
 void Camera::StopLiveVideo() {
@@ -1890,6 +1905,7 @@ void Camera::StopLiveVideo() {
   }
   const uint32_t start = millis();
   LiveVideo = false;
+  LiveVideoPending = false;
   ReinitLocked();
   PhotoSettle = true;
   CaptureRequest = true;
