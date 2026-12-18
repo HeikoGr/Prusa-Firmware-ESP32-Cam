@@ -71,6 +71,9 @@ struct Agent {
   int requests_in;
   int responses_in;
   int send_errors;
+  int packets_in[2];  /* all received UDP packets, IPv4 / IPv6 socket */
+  int dropped_in;     /* received packets that are no STUN or too long for the STUN buffer */
+  int bad_checks;     /* checks of the peer with a wrong USERNAME / MESSAGE-INTEGRITY / FINGERPRINT */
   /* TURN relay of the agent on the IPv4 host socket */
   TurnClient turn;
   int recv_via_relay;  /* the last received packet came through the relay */

@@ -34,6 +34,10 @@ void agent_clear_candidates(Agent* agent) {
   agent->requests_in = 0;
   agent->responses_in = 0;
   agent->send_errors = 0;
+  agent->packets_in[0] = 0;
+  agent->packets_in[1] = 0;
+  agent->dropped_in = 0;
+  agent->bad_checks = 0;
 }
 
 int agent_create(Agent* agent) {
@@ -113,6 +117,9 @@ static int agent_socket_recv(Agent* agent, Address* addr, uint8_t* buf, int len)
         memset(buf, 0, len);
         ret = udp_socket_recvfrom(&agent->udp_sockets[i], &from, buf, len);
         agent->recv_via_relay = 0;
+        if ((ret > 0) && (i < 2)) {
+          agent->packets_in[i]++;
+        }
         if ((ret > 0) && (i == 0) && agent->turn.active && turn_is_server(&agent->turn, &from)) {
           /* Data indication: the data of the peer; other TURN messages are handled here */
           ret = turn_handle_packet(&agent->turn, &agent->udp_sockets[0], buf, ret, &from);
@@ -526,6 +533,11 @@ void agent_process_stun_request(Agent* agent, StunMessage* stun_msg, Address* ad
         }
         agent->requests_in++;
         agent_triggered_check(agent, addr);
+      } else if (agent->bad_checks++ < 3) {
+        /* USERNAME is "local ufrag:remote ufrag" (public in the SDP), the password is not logged */
+        size_t ulen = strlen(agent->local_ufrag);
+        LOGW("ICE: check of the peer rejected (%d bytes, %s): USERNAME %s our ufrag", (int)stun_msg->size, (addr->family == AF_INET6) ? "IPv6" : "IPv4",
+             ((strncmp(stun_msg->username, agent->local_ufrag, ulen) == 0) && (stun_msg->username[ulen] == ':')) ? "starts with" : "does NOT start with");
       }
       break;
     default:
@@ -764,6 +776,9 @@ int agent_connectivity_check(Agent* agent) {
       break;
     }
     if ((stun_probe(buf, ret) != 0) || (ret > (int)sizeof(stun_msg.buf))) {
+      if (agent->dropped_in++ < 3) {
+        LOGW("ICE: received packet dropped: %d bytes, first byte 0x%02x, %s", ret, buf[0], (addr.family == AF_INET6) ? "IPv6" : "IPv4");
+      }
       continue;
     }
     memcpy(stun_msg.buf, buf, ret);
@@ -784,9 +799,10 @@ int agent_connectivity_check(Agent* agent) {
     for (i = 0; i < agent->remote_candidates_count; i++) {
       n[agent->remote_candidates[i].type & 3]++;
     }
-    LOGW("ICE checking %d s: %d pairs, remote host %d srflx %d prflx %d relay %d, checks of the peer received %d, own relay %s (in %d)",
-         (int)((now - agent->check_start) / 1000), agent->candidate_pairs_num, n[0], n[1], n[2], n[3], agent->requests_in,
-         agent->turn.active ? "yes" : "no", (int)agent->turn.recv_packets);
+    LOGW("ICE checking %d s: %d pairs, remote host %d srflx %d prflx %d relay %d, checks of the peer received %d (rejected %d), "
+         "packets in IPv4 %d IPv6 %d (dropped %d), own relay %s (in %d)",
+         (int)((now - agent->check_start) / 1000), agent->candidate_pairs_num, n[0], n[1], n[2], n[3], agent->requests_in, agent->bad_checks,
+         agent->packets_in[0], agent->packets_in[1], agent->dropped_in, agent->turn.active ? "yes" : "no", (int)agent->turn.recv_packets);
     /* each pair: local>remote type and IP version, checks sent, state (f failed) */
     {
       static const char tc[] = "hspr";
