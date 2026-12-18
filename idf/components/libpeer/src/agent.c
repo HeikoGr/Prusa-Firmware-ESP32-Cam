@@ -538,7 +538,12 @@ void agent_process_stun_response(Agent* agent, StunMessage* stun_msg) {
             pair->state = ICE_CANDIDATE_STATE_SUCCEEDED;
             agent->nominated_pair = pair;
             agent->selected_pair = pair;
-            LOGW("ICE connected: pair %d, local %s, remote %s, after %d ms, %d checks", i, type_names[pair->local->type & 3], type_names[pair->remote->type & 3],
+            int pairs6 = 0;
+            for (int k = 0; k < agent->candidate_pairs_num; k++) {
+              pairs6 += (agent->candidate_pairs[k].remote->addr.family == AF_INET6) ? 1 : 0;
+            }
+            LOGW("ICE connected: pair %d of %d (IPv6 %d), local %s, remote %s %s, after %d ms, %d checks", i, agent->candidate_pairs_num, pairs6,
+                 type_names[pair->local->type & 3], type_names[pair->remote->type & 3], (pair->remote->addr.family == AF_INET6) ? "IPv6" : "IPv4",
                  (int)(ports_get_epoch_time() - agent->check_start), pair->sent);
             break;
           }

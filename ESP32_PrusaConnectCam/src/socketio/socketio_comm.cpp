@@ -1370,7 +1370,7 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
 
   switch (msg.message_type) {
     case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_REQUEST: {
-      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN" + String(('\0' != ice.TurnUrl[0]) ? " (own relay over UDP)" : "") + ", video quality " +
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN" + String((('\0' != ice.TurnUrl[0]) && (true == WEBRTC_TURN_ENABLE)) ? " (own relay over UDP)" : " (own relay off)") + ", video quality " +
                                           String(msg.video_settings.video_quality) + ", fps " + String(msg.video_settings.video_fps));
       if ('\0' == request_id[0]) {
         break;
