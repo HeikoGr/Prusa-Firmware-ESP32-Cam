@@ -36,3 +36,7 @@ CONFIG_MBEDTLS_X509_CRT_WRITE_C=y
 
 # static buffers with EXT_RAM_BSS_ATTR (libpeer rtp.c) in the PSRAM
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# libpeer checks the fingerprint of the certificate of the browser after the handshake
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=y
+# web server + WebRTC (ICE, mDNS) sockets
+CONFIG_LWIP_MAX_SOCKETS=16
