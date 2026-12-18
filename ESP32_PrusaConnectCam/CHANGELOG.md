@@ -17,6 +17,46 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.55 — 2026-12-18
+
+Tested on the XIAO ESP32-S3 Sense with OV5640 (ESP-IDF build): WiFi and mobile data, photos, web server.
+
+### Security
+- **libpeer:** STUN parser checks the header and attribute lengths against the received packet. A crafted UDP packet
+  overflowed the stack before the integrity check (found with a host fuzz test, AddressSanitizer). ICE candidate
+  parser with field widths, long SDP lines and `ice-ufrag`/`ice-pwd` cut instead of overflowing.
+- **Web server:** requests of another web site (`Sec-Fetch-Site: cross-site` or a foreign `Origin`) are answered with
+  403. A foreign page in the browser of a LAN user could change settings or upload a firmware (CSRF). Stream and photo
+  stay embeddable; curl, scripts and Home Assistant are not affected.
+- `/json_input` shows only the first 2 characters of the Prusa Connect token; saving the masked value keeps the token.
+  `/set_hostname` accepts letters, digits, `.` and `-` only; a too long token is rejected.
+
+### Added
+- IPv6 for WebRTC: the camera gets a global IPv6 address and offers an IPv6 host candidate. IPv6 self test after the
+  start (STUN over IPv6 from the candidate address, result in the log and in `/status` `webrtc.ipv6_test`).
+- TURN client in libpeer (UDP, RFC 8656; host tested against a TURN server). Off: Prusa gives the camera and the app
+  the same TURN credentials and answers the camera with 486 (allocation quota reached), also when the app has no relay
+  (`WEBRTC_TURN_ENABLE`, `WEBRTC_TURN_FALLBACK`).
+- Log: details of each WebRTC request (transport policy, plan priority, TTL, form of the TURN credentials without
+  the secret); ICE diagnostics every 5 s (pairs, checks, all received packets per IP version, dropped and rejected
+  checks).
+- Crash dump summary in the log after a crash (task, PC, backtrace, ELF id), resolved with addr2line and the ELF of
+  the build; afterwards the dump is erased.
+
+### Changed
+- Socket.IO task stack 8192 B (was 6400 B).
+- A photo is skipped at most 5 s after a live video request (`LIVE_VIDEO_PENDING_TIMEOUT`), only when the camera is
+  not live yet.
+
+### Fixed
+- Photos stopped ("Photo skipped: the live video starts") when a live video request arrived while the camera was
+  already live.
+
+### Known limits
+- Over mobile data the video needs a TURN relay of the Prusa app. Prusa seems to allow one relay per account at a
+  time: shortly after a stream the first request gets none, a later one (about 20–40 s) connects. Without relay no
+  packet of the phone reaches the camera, also not over IPv6 (the IPv6 path of the camera works).
+
 ## 1.1.4-xiao-ov5640.54 — 2026-12-18
 
 Tested on the XIAO ESP32-S3 Sense with OV5640: live video in the Prusa app over WiFi and over mobile data.
