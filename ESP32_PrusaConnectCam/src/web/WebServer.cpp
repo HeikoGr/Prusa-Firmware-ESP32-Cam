@@ -1433,11 +1433,20 @@ void Server_InitWebServer_Sets() {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /set_token"));
     if (Server_CheckBasicAuth(request) == false)
       return;
-    request->send(200, F("text/html"), MSG_SAVE_OK);
-
     if (request->hasParam("token")) {
-      Connect.SetToken(request->getParam("token")->value());
+      const String token = request->getParam("token")->value();
+      if (token.indexOf('*') >= 0) {
+        /* the masked value of the page: the token is not changed */
+        request->send(200, F("text/html"), F("Token unchanged"));
+        return;
+      }
+      if (token.length() >= EEPROM_ADDR_TOKEN_LENGTH) {
+        request->send(200, F("text/html"), "Error save token. Maximum length: " + String(EEPROM_ADDR_TOKEN_LENGTH - 1));
+        return;
+      }
+      Connect.SetToken(token);
     }
+    request->send(200, F("text/html"), MSG_SAVE_OK);
   });
 
   /* route for set prusa connect hostname /set_hostname?hostname=*/
@@ -1445,11 +1454,21 @@ void Server_InitWebServer_Sets() {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /set_hostname"));
     if (Server_CheckBasicAuth(request) == false)
       return;
-    request->send(200, F("text/html"), MSG_SAVE_OK);
-
     if (request->hasParam("hostname")) {
-      Connect.SetPrusaConnectHostname(request->getParam("hostname")->value());
+      /* a host name only (letters, digits, '.', '-'): it goes into the HTTP request line */
+      const String hostname = request->getParam("hostname")->value();
+      bool valid = (hostname.length() > 0) && (hostname.length() < EEPROM_ADDR_HOSTNAME_LENGTH);
+      for (unsigned int i = 0; (true == valid) && (i < hostname.length()); i++) {
+        const char c = hostname.charAt(i);
+        valid = (isalnum((unsigned char)c) || (c == '.') || (c == '-'));
+      }
+      if (false == valid) {
+        request->send(200, F("text/html"), F("Error save hostname: letters, digits, '.' and '-' only"));
+        return;
+      }
+      Connect.SetPrusaConnectHostname(hostname);
     }
+    request->send(200, F("text/html"), MSG_SAVE_OK);
   });
 
   /* route for set WI-FI credentials */
@@ -1703,8 +1722,9 @@ void Server_InitWebServer_Update() {
       request->send(response);
     },
     [](AsyncWebServerRequest* request, String filename, size_t index, uint8_t* data, size_t len, bool final) {
-      /* without the basic auth the data are ignored, the request handler above sends the login request */
-      if ((true == WebBasicAuth.EnableAuth) && (false == request->authenticate(WebBasicAuth.UserName.c_str(), WebBasicAuth.Password.c_str()))) {
+      /* without the basic auth or from another web site (CSRF) the data are ignored, the request handler above answers */
+      if ((true == Server_IsCrossSite(request)) ||
+          ((true == WebBasicAuth.EnableAuth) && (false == request->authenticate(WebBasicAuth.UserName.c_str(), WebBasicAuth.Password.c_str())))) {
         if (!index) {
           SystemLog.AddEvent(LogLevel_Warning, F("FW update from file: unauthorized, file ignored: "), filename);
         }
@@ -1867,7 +1887,12 @@ char *Server_GetJsonData() {
   JsonDocument doc_json(&SystemJsonAllocator);
   Server_GetModuleUptime(uptime);
 
-  doc_json["token"] = Connect.GetToken();
+  /* the token is a secret: the page shows only its first 2 characters. Saving the masked value keeps the token (/set_token) */
+  String token_masked = Connect.GetToken();
+  for (unsigned int i = 2; i < token_masked.length(); i++) {
+    token_masked.setCharAt(i, '*');
+  }
+  doc_json["token"] = token_masked;
   doc_json["fingerprint"] = Connect.GetFingerprint();
   doc_json["refreshInterval"] = String(Connect.GetRefreshInterval());
   doc_json["snapshotUploadStatus"] = (true == Connect.GetSnapshotUploadEnable()) ? "" : "Photo upload disabled remotely";
@@ -1982,9 +2007,49 @@ char *Server_GetJsonData() {
    @param AsyncWebServerRequest - request
    @return bool - status
 */
+/**
+   @brief Request of a page of another site (CSRF): a foreign web page in the browser of a user in the LAN must not
+          change the settings, upload a firmware or read the token. The browser marks it with Sec-Fetch-Site,
+          older browsers only with Origin. Scripts and tools (curl, Home Assistant) send neither and are not affected.
+          The stream and the photo stay embeddable in other pages (dashboards): read only
+   @param AsyncWebServerRequest* - request
+   @return bool - true = request of another site
+*/
+bool Server_IsCrossSite(AsyncWebServerRequest* request) {
+  const String url = request->url();
+  if ((url == "/stream.mjpg") || (url == "/saved-photo.jpg")) {
+    return false;
+  }
+
+  const AsyncWebHeader* fetch_site = request->getHeader("Sec-Fetch-Site");
+  if (NULL != fetch_site) {
+    return fetch_site->value().equalsIgnoreCase("cross-site");
+  }
+
+  const AsyncWebHeader* origin = request->getHeader("Origin");
+  if (NULL != origin) {
+    /* "http://host[:port]" must be the host of the request */
+    String origin_host = origin->value();
+    const int scheme_end = origin_host.indexOf("://");
+    if (scheme_end < 0) {
+      return true; /* "null" or invalid */
+    }
+    origin_host = origin_host.substring(scheme_end + 3);
+    const AsyncWebHeader* host = request->getHeader("Host");
+    return (NULL == host) || (false == origin_host.equalsIgnoreCase(host->value()));
+  }
+  return false;
+}
+
 bool Server_CheckBasicAuth(AsyncWebServerRequest* request) {
   /* the web page is in use: WiFi without power save */
   WebLastRequest = millis();
+
+  if (true == Server_IsCrossSite(request)) {
+    SystemLog.AddEvent(LogLevel_Warning, F("WEB server: request of another web site blocked: "), request->url());
+    request->send(403, F("text/plain"), F("Forbidden: request of another web site"));
+    return false;
+  }
 
   if ((!request->authenticate(WebBasicAuth.UserName.c_str(), WebBasicAuth.Password.c_str())) && (true == WebBasicAuth.EnableAuth)) {
     SystemLog.AddEvent(LogLevel_Verbose, F("Unauthorized! Sending longin request"));
