@@ -17,7 +17,7 @@
 #endif
 
 #ifndef AGENT_MAX_CANDIDATES
-#define AGENT_MAX_CANDIDATES 10
+#define AGENT_MAX_CANDIDATES 16
 #endif
 
 #ifndef AGENT_MAX_CANDIDATE_PAIRS
@@ -62,6 +62,13 @@ struct Agent {
 
   int candidate_pairs_num;
   int use_candidate;
+  /* parallel connectivity checks */
+  int check_index;
+  uint32_t check_last;
+  uint32_t check_start;
+  uint32_t check_report;
+  int requests_in;
+  int responses_in;
   uint32_t transaction_id[3];
 };
 

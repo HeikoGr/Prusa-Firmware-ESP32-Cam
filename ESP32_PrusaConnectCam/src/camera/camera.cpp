@@ -67,6 +67,7 @@ Camera::Camera(Configuration* i_conf, Logs* i_log, int8_t i_FlashPin) {
   ReinitRequest = false;
   CaptureRequest = false;
   LiveVideo = false;
+  LiveVideoPending = false;
   PhotoFromLiveVideo = false;
   CameraCaptureFailedCounter = 0;
   zoom = 100;
@@ -1270,7 +1271,7 @@ void Camera::CapturePhoto() {
     PhotoSettle = false;
     /* frames with the old size, and then the exposure settles */
     const uint32_t start = millis();
-    for (int i = 0; (i < 12) && ((i < 3) || ((millis() - start) < STREAM_PHOTO_SETTLE_TIME)); i++) {
+    for (int i = 0; (i < 12) && (false == LiveVideoPending) && ((i < 3) || ((millis() - start) < STREAM_PHOTO_SETTLE_TIME)); i++) {
       camera_fb_t *frame = esp_camera_fb_get();
       if (NULL == frame) {
         break;
@@ -1826,10 +1827,13 @@ bool Camera::InitLiveVideoModule() {
 */
 bool Camera::StartLiveVideo() {
   if (true == MegaCcmSensor) {
+    LiveVideoPending = false;
     log->AddEvent(LogLevel_Warning, F("Live video: not supported with the MEGA_CCM sensor"));
     return false;
   }
+  const uint32_t wait_start = millis();
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
+  LiveVideoPending = false;
   if (true == LiveVideo) {
     xSemaphoreGive(frameBufferSemaphore);
     return true;
@@ -1856,7 +1860,7 @@ bool Camera::StartLiveVideo() {
   }
   StreamSkipFrames = 2;
   xSemaphoreGive(frameBufferSemaphore);
-  log->AddEvent(LogLevel_Info, "Live video: camera in YUV " + String(WEBRTC_VIDEO_WIDTH) + "x" + String(WEBRTC_VIDEO_HEIGHT) + ", " + String(millis() - start) + " ms");
+  log->AddEvent(LogLevel_Info, "Live video: camera in YUV " + String(WEBRTC_VIDEO_WIDTH) + "x" + String(WEBRTC_VIDEO_HEIGHT) + ", " + String(millis() - start) + " ms (waited for the camera " + String(start - wait_start) + " ms)");
   return true;
 }
 
@@ -1865,6 +1869,10 @@ bool Camera::StartLiveVideo() {
    @param none
    @return none
 */
+void Camera::SetLiveVideoPending(bool i_data) {
+  LiveVideoPending = i_data;
+}
+
 void Camera::StopLiveVideo() {
   xSemaphoreTake(frameBufferSemaphore, portMAX_DELAY);
   if (false == LiveVideo) {

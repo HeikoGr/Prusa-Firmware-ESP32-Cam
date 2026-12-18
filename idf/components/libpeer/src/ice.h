@@ -50,6 +50,9 @@ struct IceCandidatePair {
   IceCandidate* remote;
   int conncheck;
   uint64_t priority;
+  uint8_t tid[12];     /* transaction id of the last check */
+  uint32_t last_sent;  /* ms */
+  int sent;            /* checks sent */
 };
 
 void ice_candidate_create(IceCandidate* ice_candidate, int foundation, IceCandidateType type, Address* addr);

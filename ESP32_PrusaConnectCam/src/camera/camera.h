@@ -69,6 +69,7 @@ private:
   bool ReinitRequest;        ///< reinit of the camera module requested (frame size, photo quality), done by the photo task
   bool CaptureRequest;       ///< photo requested from the web (Refresh Snapshot), captured by the photo task
   bool PhotoFromLiveVideo;   ///< the last photo is from the live video (small frame size)
+  volatile bool LiveVideoPending;  ///< WebRTC request: the live video starts soon, a photo does not wait for the exposure
   bool LiveVideo;            ///< WebRTC session: the sensor runs in YUV422 (WEBRTC_VIDEO_FRAMESIZE), photo and stream get JPEG from it (software)
 
   /* OV2640 camera module pinout and cfg*/
@@ -163,6 +164,7 @@ public:
   uint8_t GetStreamClients();
   bool GetCameraCaptureSuccess();
   bool StartLiveVideo();
+  void SetLiveVideoPending(bool);
   void StopLiveVideo();
   bool LiveVideoGetFrameI420(uint8_t *, uint16_t, uint16_t);
   bool GetLiveVideo();

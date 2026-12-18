@@ -61,6 +61,7 @@ static volatile PeerConnectionState PcState = PEER_CONNECTION_CLOSED;
 static volatile uint32_t OfferMillis = 0;
 static volatile int64_t ConnectedSince = 0;
 static volatile bool HangupRequest = false;     ///< from the video task: the camera can not start the live video
+static volatile bool LivePrepare = false;       ///< a request arrived: the camera switches to the live video at once, in parallel with the offer and ICE
 
 /* statistics of the current session */
 static volatile uint32_t Sessions = 0;
@@ -151,6 +152,7 @@ static void WebRtc_TaskPeer(void *pvParameters) {
       xSemaphoreGive(PcMutex);
       SystemLog.AddEvent(LogLevel_Info, "WebRTC: offer " + String((true == CmdResult) ? "created" : "failed") + " in " + String(millis() - start) + " ms, free internal RAM: " +
                                           String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + " B");
+      LivePrepare = false;
       Cmd = WebRtcCmd_None;
       xSemaphoreGive(CmdDone);
 
@@ -230,8 +232,9 @@ static void WebRtc_TaskVideo(void *pvParameters) {
   bool camera_failed = false;
 
   for (;;) {
+    const bool prepare = LivePrepare;
     const PeerConnectionState state = PcState;
-    const bool wanted = WebRtc_SessionWanted(state);
+    const bool wanted = (true == prepare) || WebRtc_SessionWanted(state);
 
     /* the camera follows the session: YUV from the offer on (the switch takes about 1 s, in parallel with ICE and DTLS) */
     if ((false == wanted) || (true == camera_failed)) {
@@ -396,6 +399,9 @@ bool WebRtc_Offer(const char *const *i_stun, int i_count, char *o_sdp, size_t i_
   if (false == WebRtc_Start()) {
     return false;
   }
+  /* the camera starts the switch to YUV now (about 1 s), a photo in progress ends its settling */
+  LivePrepare = true;
+  SystemCamera.SetLiveVideoPending(true);
   xSemaphoreTake(CmdMutex, portMAX_DELAY);
   StunCount = (i_count < WEBRTC_STUN_SERVERS_MAX) ? i_count : WEBRTC_STUN_SERVERS_MAX;
   for (int i = 0; i < StunCount; i++) {
