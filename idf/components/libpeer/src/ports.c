@@ -33,9 +33,11 @@ int ports_get_host_addr(Address* addr, const char* iface_prefix) {
   for (netif = netif_list; netif != NULL; netif = netif->next) {
     switch (addr->family) {
       case AF_INET6:
+        /* a valid global unicast address (2000::/3): link-local and ULA addresses are not reachable from the internet */
         for (i = 0; i < LWIP_IPV6_NUM_ADDRESSES; i++) {
-          if (!ip6_addr_isany(netif_ip6_addr(netif, i))) {
-            memcpy(&addr->sin6.sin6_addr, netif_ip6_addr(netif, i), 16);
+          const ip6_addr_t* a6 = netif_ip6_addr(netif, i);
+          if (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) && ip6_addr_isglobal(a6)) {
+            memcpy(&addr->sin6.sin6_addr, a6->addr, 16);
             ret = 1;
             break;
           }

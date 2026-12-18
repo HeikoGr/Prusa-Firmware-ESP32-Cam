@@ -45,8 +45,9 @@ int agent_create(Agent* agent) {
 
 #if CONFIG_IPV6
   if ((ret = udp_socket_open(&agent->udp_sockets[1], AF_INET6, 0)) < 0) {
-    LOGE("Failed to create IPv6 UDP socket.");
-    return ret;
+    /* without IPv6 the agent works with IPv4 only */
+    LOGW("No IPv6 UDP socket");
+    agent->udp_sockets[1].fd = -1;
   }
   LOGI("create IPv6 UDP socket: %d", agent->udp_sockets[1].fd);
 #endif
@@ -91,6 +92,9 @@ static int agent_socket_recv(Agent* agent, Address* addr, uint8_t* buf, int len)
     if (agent->udp_sockets[i].fd > maxfd) {
       maxfd = agent->udp_sockets[i].fd;
     }
+    if (agent->udp_sockets[i].fd < 0) {
+      continue;
+    }
     if (agent->udp_sockets[i].fd >= 0) {
       FD_SET(agent->udp_sockets[i].fd, &rfds);
     }
@@ -102,8 +106,8 @@ static int agent_socket_recv(Agent* agent, Address* addr, uint8_t* buf, int len)
   } else if (ret == 0) {
     // timeout
   } else {
-    for (i = 0; i < 2; i++) {
-      if (FD_ISSET(agent->udp_sockets[i].fd, &rfds)) {
+    for (i = 0; i < (int)(sizeof(addr_type) / sizeof(addr_type[0])); i++) {
+      if ((agent->udp_sockets[i].fd >= 0) && FD_ISSET(agent->udp_sockets[i].fd, &rfds)) {
         Address from;
         memset(buf, 0, len);
         ret = udp_socket_recvfrom(&agent->udp_sockets[i], &from, buf, len);
@@ -170,6 +174,9 @@ static int agent_create_host_addr(Agent* agent) {
   };
 
   for (i = 0; i < sizeof(addr_type) / sizeof(addr_type[0]); i++) {
+    if (agent->udp_sockets[i].fd < 0) {
+      continue;
+    }
     for (j = 0; j < sizeof(iface_prefx) / sizeof(iface_prefx[0]); j++) {
       ice_candidate = agent->local_candidates + agent->local_candidates_count;
       // only copy port and family to addr of ice candidate

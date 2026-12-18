@@ -1218,6 +1218,14 @@ void Camera::CapturePhoto() {
     return;
   }
 
+  /* the live video starts in a moment: no photo now (about 1-3 s at full resolution), the next photo comes from the live video */
+  if ((true == LiveVideoPending) && (false == LiveVideo)) {
+    CameraCaptureSuccess = false;
+    xSemaphoreGive(frameBufferSemaphore);
+    log->AddEvent(LogLevel_Info, F("Photo skipped: the live video starts"));
+    return;
+  }
+
   /* live video (WebRTC): the photo is the JPEG of the YUV frame of the video, in the frame size of the video */
   if (true == LiveVideo) {
     CameraCaptureSuccess = false;
@@ -1290,13 +1298,14 @@ void Camera::CapturePhoto() {
   /* return the photo from the previous cycle, only when it is still held */
   ReturnFrameBufferToDriver();
 
-  /* Capturing a training photo. Without this sequence, the camera will not obtain the current photo but photo from the previous cycle. */
-  FrameBuffer = esp_camera_fb_get();
+  /* Capturing a training photo. Without this sequence, the camera will not obtain the current photo but photo from the previous cycle.
+     Not when the live video waits: then the photo can be one frame older */
+  FrameBuffer = (true == LiveVideoPending) ? NULL : esp_camera_fb_get();
   FrameBufferHeld = (NULL != FrameBuffer);
   if (FrameBuffer) {
     ReturnFrameBufferToDriver();
     log->AddEvent(LogLevel_Verbose, F("Camera capture training photo"));
-  } else {
+  } else if (false == LiveVideoPending) {
     esp_camera_fb_return(FrameBuffer);
     log->AddEvent(LogLevel_Error, F("Camera capture failed training photo"));
     //ReinitCameraModule();

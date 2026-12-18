@@ -114,6 +114,11 @@ void WiFiMngt::Init() {
     WiFiMode = F("Client");
   }
 
+#if (true == WEBRTC_ENABLE)
+  /* IPv6 (SLAAC): the live video reaches a phone on mobile data directly over IPv6, without NAT */
+  WiFi.enableIPv6(true);
+#endif
+
   /* Set STA IP method. Static or DHCP */
   if (NetIpMethod == NetworkIpMethodStatic) {
     log->AddEvent(LogLevel_Info, F("STA IP Method: Static IP"));
@@ -1358,7 +1363,9 @@ void WiFiMngt_WiFiEvent(WiFiEvent_t event) {
     case ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED:     SystemLog.AddEvent(LogLevel_Info, F("Assigned IP address to client"), true, false); break;
     case ARDUINO_EVENT_WIFI_AP_PROBEREQRECVED:    SystemLog.AddEvent(LogLevel_Info, F("Received probe request"), true, false); break;
     case ARDUINO_EVENT_WIFI_AP_GOT_IP6:           SystemLog.AddEvent(LogLevel_Info, F("AP IPv6 is preferred"), true, false); break;
-    case ARDUINO_EVENT_WIFI_STA_GOT_IP6:          SystemLog.AddEvent(LogLevel_Info, F("STA IPv6 is preferred"), true, false); break;
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP6:
+      SystemLog.AddEvent(LogLevel_Info, (WiFi.STA.globalIPv6() != IN6ADDR_ANY) ? F("STA IPv6: global address") : F("STA IPv6: link-local address"), true, false);
+      break;
     default:                                      SystemLog.AddEvent(LogLevel_Info, F("Unknown event"), true, false); break;
   }
 }
