@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebRTC-Test ESP32-S3</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; background: #f4f4f4; color: #222; }
+  h1 { font-size: 1.3em; margin: 0 0 12px; }
+  video { width: 640px; max-width: 100%; aspect-ratio: 4 / 3; background: #000; display: block; }
+  button { font-size: 1em; padding: 6px 16px; margin: 10px 8px 10px 0; }
+  .cols { display: flex; flex-wrap: wrap; gap: 16px; }
+  table { border-collapse: collapse; font-size: 0.9em; background: #fff; }
+  td { border: 1px solid #ccc; padding: 3px 8px; }
+  td:first-child { color: #555; }
+  #log { font-family: monospace; font-size: 0.8em; white-space: pre-wrap; background: #fff; border: 1px solid #ccc; padding: 6px; max-height: 200px; overflow: auto; }
+  a { color: #06c; }
+</style>
+</head>
+<body>
+<h1>WebRTC-Test: Kamera → H.264 (320×240) → Browser</h1>
+<video id="video" autoplay muted playsinline></video>
+<button id="start">Start</button><button id="stop">Stop</button>
+<a href="/log" target="_blank">Log</a> · <a href="/status" target="_blank">Status (JSON)</a> · <a href="/reboot">Zurück zur Kamera-Firmware (Neustart)</a>
+<div class="cols">
+  <div><b>Kamera (ESP32)</b><table id="cam"></table></div>
+  <div><b>Browser</b><table id="browser"></table></div>
+</div>
+<p><b>Ablauf</b></p>
+<div id="log"></div>
+<script>
+'use strict';
+const video = document.getElementById('video');
+let pc = null;
+let lastBytes = 0, lastTime = 0;
+
+function log(text) {
+  const el = document.getElementById('log');
+  el.textContent += new Date().toLocaleTimeString() + '  ' + text + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+
+function table(id, rows) {
+  document.getElementById(id).innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
+}
+
+function waitIceGathering(conn, ms) {
+  if (conn.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    conn.addEventListener('icegatheringstatechange', () => {
+      if (conn.iceGatheringState === 'complete') { clearTimeout(timer); resolve(); }
+    });
+  });
+}
+
+function stop() {
+  if (pc) { pc.close(); pc = null; log('Verbindung geschlossen'); fetch('/hangup', { cache: 'no-store' }).catch(() => {}); }
+  video.srcObject = null;
+}
+
+async function start() {
+  stop();
+  try {
+    const t0 = performance.now();
+    log('Angebot (Offer) von der Kamera holen ...');
+    const res = await fetch('/offer', { cache: 'no-store' });
+    if (!res.ok) throw new Error('/offer: HTTP ' + res.status);
+    const offer = await res.text();
+    log('Offer erhalten nach ' + Math.round(performance.now() - t0) + ' ms');
+    pc = new RTCPeerConnection();
+    pc.ontrack = e => {
+      log('Video-Track empfangen');
+      video.srcObject = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+    };
+    pc.oniceconnectionstatechange = () => log('ICE: ' + pc.iceConnectionState);
+    pc.onconnectionstatechange = () => log('Verbindung: ' + pc.connectionState);
+    await pc.setRemoteDescription({ type: 'offer', sdp: offer });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await waitIceGathering(pc, 3000);
+    const sdp = pc.localDescription.sdp;
+    const candidates = sdp.split('\r\n').filter(l => l.startsWith('a=candidate')).length;
+    log('Antwort (Answer) senden, ' + candidates + ' ICE-Kandidaten');
+    const res2 = await fetch('/answer', { method: 'POST', body: sdp });
+    if (!res2.ok) throw new Error('/answer: HTTP ' + res2.status);
+    log('Antwort angenommen, warte auf ICE und DTLS ...');
+  } catch (e) {
+    log('Fehler: ' + e.message);
+  }
+}
+
+async function poll() {
+  try {
+    const s = await (await fetch('/status', { cache: 'no-store' })).json();
+    table('cam', [
+      ['Zustand', s.state], ['verbunden seit', s.connected_s + ' s'], ['gesendet', s.fps.toFixed(1) + ' fps, ' + s.kbps.toFixed(0) + ' kbit/s'],
+      ['Encoder', s.enc_ms.toFixed(1) + ' ms (max ' + s.enc_max_ms.toFixed(0) + ')'], ['Bilder / IDR', s.frames + ' / ' + s.idr],
+      ['Sendefehler', s.send_errors], ['Kamera (ohne Verbindung)', s.cam_fps.toFixed(1) + ' fps'],
+      ['RAM intern frei (min)', Math.round(s.free_internal / 1024) + ' KB (' + Math.round(s.min_free_internal / 1024) + ' KB)'],
+      ['PSRAM frei', Math.round(s.free_psram / 1024) + ' KB'], ['Sitzungen', s.sessions], ['Laufzeit', s.uptime + ' s'], ['Build', s.build]
+    ]);
+  } catch (e) { table('cam', [['Status', 'nicht erreichbar']]); }
+
+  if (pc) {
+    const stats = await pc.getStats();
+    let rows = [];
+    stats.forEach(r => {
+      if (r.type === 'inbound-rtp' && r.kind === 'video') {
+        const now = r.timestamp;
+        const kbps = lastTime ? ((r.bytesReceived - lastBytes) * 8 / (now - lastTime)) : 0;
+        lastBytes = r.bytesReceived; lastTime = now;
+        rows = [
+          ['Auflösung', (r.frameWidth || '-') + '×' + (r.frameHeight || '-')], ['fps', (r.framesPerSecond || 0).toFixed(1)],
+          ['kbit/s', kbps.toFixed(0)], ['Bilder dekodiert', r.framesDecoded], ['verworfen', r.framesDropped],
+          ['Pakete verloren', r.packetsLost], ['Jitter', ((r.jitter || 0) * 1000).toFixed(0) + ' ms'],
+          ['Freeze', (r.freezeCount || 0) + ' ×'], ['Decoder', r.decoderImplementation || '-']
+        ];
+      }
+      if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) {
+        rows.push(['RTT', ((r.currentRoundTripTime || 0) * 1000).toFixed(0) + ' ms']);
+      }
+    });
+    table('browser', rows.length ? rows : [['', 'noch keine Daten']]);
+  }
+}
+
+document.getElementById('start').onclick = start;
+document.getElementById('stop').onclick = stop;
+setInterval(poll, 1000);
+poll();
+</script>
+</body>
+</html>

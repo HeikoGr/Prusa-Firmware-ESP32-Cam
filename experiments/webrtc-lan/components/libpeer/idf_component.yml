@@ -1,0 +1,5 @@
+dependencies:
+  sepfy/srtp: ^2.0.4
+description: libpeer (vendored, see README.md)
+license: MIT
+url: https://github.com/sepfy/libpeer
