@@ -222,6 +222,7 @@ static int agent_create_stun_addr(Agent* agent, Address* serv_addr) {
     return ret;
   }
 
+  recv_msg.size = ret;
   stun_parse_msg_buf(&recv_msg);
   memcpy(&bind_addr, &recv_msg.mapped_addr, sizeof(Address));
   IceCandidate* ice_candidate = agent->local_candidates + agent->local_candidates_count;
@@ -615,10 +616,18 @@ void agent_set_remote_description(Agent* agent, char* description) {
 
   while ((line_end = strstr(line_start, "\r\n")) != NULL) {
     if (strncmp(line_start, "a=ice-ufrag:", strlen("a=ice-ufrag:")) == 0) {
-      strncpy(agent->remote_ufrag, line_start + strlen("a=ice-ufrag:"), line_end - line_start - strlen("a=ice-ufrag:"));
+      size_t n = line_end - line_start - strlen("a=ice-ufrag:");
+      if (n < sizeof(agent->remote_ufrag)) {
+        memcpy(agent->remote_ufrag, line_start + strlen("a=ice-ufrag:"), n);
+        agent->remote_ufrag[n] = '\0';
+      }
 
     } else if (strncmp(line_start, "a=ice-pwd:", strlen("a=ice-pwd:")) == 0) {
-      strncpy(agent->remote_upwd, line_start + strlen("a=ice-pwd:"), line_end - line_start - strlen("a=ice-pwd:"));
+      size_t n = line_end - line_start - strlen("a=ice-pwd:");
+      if (n < sizeof(agent->remote_upwd)) {
+        memcpy(agent->remote_upwd, line_start + strlen("a=ice-pwd:"), n);
+        agent->remote_upwd[n] = '\0';
+      }
 
     } else if ((strncmp(line_start, "a=candidate:", strlen("a=candidate:")) == 0) && (agent->remote_candidates_count < AGENT_MAX_CANDIDATES)) {
       if (ice_candidate_from_description(&agent->remote_candidates[agent->remote_candidates_count], line_start, line_end) == 0) {

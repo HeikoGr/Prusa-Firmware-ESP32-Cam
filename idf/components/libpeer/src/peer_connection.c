@@ -397,8 +397,13 @@ void peer_connection_set_remote_description(PeerConnection* pc, const char* sdp,
 
   while ((line = strstr(start, "\r\n"))) {
     line = strstr(start, "\r\n");
-    strncpy(buf, start, line - start);
-    buf[line - start] = '\0';
+    /* a line longer than the buffer is cut: it must not overflow the stack */
+    size_t line_len = (size_t)(line - start);
+    if (line_len >= sizeof(buf)) {
+      line_len = sizeof(buf) - 1;
+    }
+    memcpy(buf, start, line_len);
+    buf[line_len] = '\0';
 
     if (strstr(buf, "a=setup:passive")) {
       role = DTLS_SRTP_ROLE_CLIENT;
