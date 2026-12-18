@@ -61,6 +61,7 @@ public:
 extern JsonPsramAllocator SystemJsonAllocator;  ///< allocator for JsonDocument in the PSRAM
 
 void System_Init();
+void System_LogCoreDump();
 void System_LoadCfg();
 bool System_CheckIfPsramIsUsed();
 void System_SetMbedtlsMemoryAlloc();

@@ -1402,7 +1402,7 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
       /* only UDP. libpeer expects "a=candidate:...", the browser sends it in this form */
       const bool udp = (NULL != strstr(WebRtcSdp, " udp ")) || (NULL != strstr(WebRtcSdp, " UDP "));
       if ((true == current) && (true == udp) && (strlen(WebRtcSdp) < (WEBRTC_CANDIDATE_MAX_LEN - 2))) {
-        char candidate[WEBRTC_CANDIDATE_MAX_LEN];
+        static char candidate[WEBRTC_CANDIDATE_MAX_LEN]; /* not on the small stack of the Socket.IO task (only this task) */
         snprintf(candidate, sizeof(candidate), "%s%s", (0 == strncmp(WebRtcSdp, "a=", 2)) ? "" : "a=", WebRtcSdp);
         const bool added = WebRtc_Candidate(candidate);
         if (SystemLog.GetLogLevel() >= LogLevel_Verbose) {
@@ -1456,7 +1456,7 @@ int SocketIoComm::SendWebRtcCandidates(const char *i_sdp) {
     const char *end = strstr(start, "\r\n");
     size_t len = (NULL != end) ? (size_t)(end - start) : strlen(start);
     pos = start + len;
-    char candidate[WEBRTC_CANDIDATE_MAX_LEN];
+    static char candidate[WEBRTC_CANDIDATE_MAX_LEN]; /* not on the small stack of the Socket.IO task (only this task) */
     if (len >= sizeof(candidate)) {
       continue;
     }
@@ -1478,7 +1478,8 @@ int SocketIoComm::SendWebRtcCandidates(const char *i_sdp) {
       failed++;
     }
   }
-  SystemLog.AddEvent(LogLevel_Info, "WebRTC: own candidates also sent separately: " + String(sent) + ((failed > 0) ? (", failed " + String(failed)) : String("")));
+  SystemLog.AddEvent(LogLevel_Info, "WebRTC: own candidates also sent separately: " + String(sent) + ((failed > 0) ? (", failed " + String(failed)) : String("")) +
+                                      ", stack left " + String(uxTaskGetStackHighWaterMark(NULL)) + " B");
   return sent;
 }
 

@@ -12,6 +12,46 @@
 #include "system.h"
 #include "../socketio/socketio_comm.h"
 #include "../printer/prusalink.h"
+#if defined(WEBRTC_IDF_BUILD)
+#include "esp_core_dump.h"
+#endif
+
+/**
+   @brief Summary of the core dump of the last crash (flash partition "coredump"): task, PC, exception, backtrace and the ELF id of
+          the firmware that crashed. The addresses are resolved with the ELF of this build: xtensa-esp32s3-elf-addr2line -pfiaC -e <elf> <addresses>.
+          The dump is erased afterwards: each crash appears once in the log
+   @param none
+   @return none
+*/
+void System_LogCoreDump() {
+#if defined(WEBRTC_IDF_BUILD) && defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH)
+  if (ESP_OK != esp_core_dump_image_check()) {
+    return;
+  }
+  esp_core_dump_summary_t *summary = (esp_core_dump_summary_t *)heap_caps_malloc(sizeof(esp_core_dump_summary_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (NULL == summary) {
+    return;
+  }
+  if (ESP_OK == esp_core_dump_get_summary(summary)) {
+    char line[64];
+    snprintf(line, sizeof(line), "PC 0x%08lx, cause %lu, vaddr 0x%08lx", (unsigned long)summary->exc_pc, (unsigned long)summary->ex_info.exc_cause,
+             (unsigned long)summary->ex_info.exc_vaddr);
+    String bt = "";
+    for (uint32_t i = 0; (i < summary->exc_bt_info.depth) && (i < 16); i++) {
+      char a[12];
+      snprintf(a, sizeof(a), " 0x%08lx", (unsigned long)summary->exc_bt_info.bt[i]);
+      bt += a;
+    }
+    String elf = String((const char *)summary->app_elf_sha256).substring(0, 9);
+    SystemLog.AddEvent(LogLevel_Error, "Crash dump: task " + String(summary->exc_task) + ", " + String(line) + ", ELF " + elf);
+    SystemLog.AddEvent(LogLevel_Error, "Crash backtrace" + String(summary->exc_bt_info.corrupted ? " (corrupted)" : "") + ":" + bt);
+  } else {
+    SystemLog.AddEvent(LogLevel_Warning, F("Crash dump found, summary not readable"));
+  }
+  heap_caps_free(summary);
+  esp_core_dump_image_erase();
+#endif
+}
 
 /**
    @brief Function for init system library
@@ -31,6 +71,7 @@ void System_Init() {
   String reason_core1 = System_PrintMcuResetReason(rtc_get_reset_reason(1));
   SystemLog.AddEvent(LogLevel_Warning, "CPU0 reset reason: " + reason_core0);
   SystemLog.AddEvent(LogLevel_Warning, "CPU1 reset reason: " + reason_core1);
+  System_LogCoreDump();
 
   SystemLog.AddEvent(LogLevel_Info, "MCU Temperature: " + String(temperatureRead()) + " *C");
   SystemLog.AddEvent(LogLevel_Info, "Internal Total heap: " + String(ESP.getHeapSize()) + " B, Internal Free Heap: " + String(ESP.getFreeHeap()));
