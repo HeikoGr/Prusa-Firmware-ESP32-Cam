@@ -10,6 +10,7 @@
 #include "ice.h"
 #include "socket.h"
 #include "stun.h"
+#include "turn.h"
 #include "utils.h"
 
 #ifndef AGENT_MAX_DESCRIPTION
@@ -69,6 +70,9 @@ struct Agent {
   uint32_t check_report;
   int requests_in;
   int responses_in;
+  /* TURN relay of the agent on the IPv4 host socket */
+  TurnClient turn;
+  int recv_via_relay;  /* the last received packet came through the relay */
   uint32_t transaction_id[3];
 };
 

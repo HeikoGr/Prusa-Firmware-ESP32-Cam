@@ -1249,17 +1249,26 @@ String SocketIoComm::GetStatusText() {
 }
 
 /**
- * @brief ICE servers of the WebRTC request: only the STUN servers over UDP are used by the camera. libpeer sends all packets
- *        from its host socket, a TURN relay of the camera does not work. The viewer uses its own TURN relay
+ * @brief ICE servers of the WebRTC request: the STUN servers over UDP and the first TURN server over UDP (own relay of the camera)
  */
 struct SioIceServers {
   char Urls[WEBRTC_STUN_SERVERS_MAX][96];  ///< "stun:host:port"
   int Count;                               ///< count of the STUN servers
-  int Turn;                                ///< count of the TURN endpoints (not used)
+  int Turn;                                ///< count of the TURN endpoints
+  char TurnUrl[96];                        ///< "turn:host:port" (UDP), empty = none
+  char TurnUser[128];
+  char TurnPass[128];
+};
+
+/* one ICE server while it is decoded: its TURN endpoint, the credentials come after the endpoints */
+struct SioIceServerCtx {
+  SioIceServers *Ice;
+  char TurnUrl[96];
 };
 
 static bool SocketIoComm_DecodeIceEndpoint(pb_istream_t *stream, const pb_field_t *field, void **arg) {
-  SioIceServers *ice = (SioIceServers *)(*arg);
+  SioIceServerCtx *ctx = (SioIceServerCtx *)(*arg);
+  SioIceServers *ice = ctx->Ice;
   char address[64] = "";
   SioPbStringBuffer address_buf = { address, sizeof(address) };
   camera_protocol_IceEndpoint endpoint = camera_protocol_IceEndpoint_init_zero;
@@ -1269,6 +1278,12 @@ static bool SocketIoComm_DecodeIceEndpoint(pb_istream_t *stream, const pb_field_
   }
   if (camera_protocol_SchemeType_SCHEME_TYPE_STUN != endpoint.scheme_type) {
     ice->Turn++;
+    /* TURN over UDP: the relay of the camera */
+    if ((camera_protocol_SchemeType_SCHEME_TYPE_TURN == endpoint.scheme_type) && ('\0' == ctx->TurnUrl[0]) && ('\0' != address[0]) && (endpoint.port > 0) &&
+        ((camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_UDP == endpoint.transport_protocol) ||
+         (camera_protocol_TransportProtocol_TRANSPORT_PROTOCOL_UNDEFINED == endpoint.transport_protocol))) {
+      snprintf(ctx->TurnUrl, sizeof(ctx->TurnUrl), "turn:%s:%lu", address, (unsigned long)endpoint.port);
+    }
     return true;
   }
   /* 5349 is the port of STUN over TLS: no answer over UDP, libpeer waits 2 s for it */
@@ -1282,11 +1297,27 @@ static bool SocketIoComm_DecodeIceEndpoint(pb_istream_t *stream, const pb_field_
 }
 
 static bool SocketIoComm_DecodeIceServer(pb_istream_t *stream, const pb_field_t *field, void **arg) {
-  /* username and credential (TURN) are not decoded */
+  SioIceServers *ice = (SioIceServers *)(*arg);
+  SioIceServerCtx ctx = {};
+  char user[sizeof(ice->TurnUser)] = "";
+  char pass[sizeof(ice->TurnPass)] = "";
+  SioPbStringBuffer user_buf = { user, sizeof(user) };
+  SioPbStringBuffer pass_buf = { pass, sizeof(pass) };
+  ctx.Ice = ice;
   camera_protocol_IceServer server = camera_protocol_IceServer_init_zero;
   server.endpoints.funcs.decode = SocketIoComm_DecodeIceEndpoint;
-  server.endpoints.arg = *arg;
-  return pb_decode(stream, camera_protocol_IceServer_fields, &server);
+  server.endpoints.arg = &ctx;
+  SioPbSetDecodeStringTrunc(&server.username, &user_buf);
+  SioPbSetDecodeStringTrunc(&server.credential, &pass_buf);
+  if (false == pb_decode(stream, camera_protocol_IceServer_fields, &server)) {
+    return false;
+  }
+  if (('\0' != ctx.TurnUrl[0]) && ('\0' == ice->TurnUrl[0]) && ('\0' != user[0]) && ('\0' != pass[0])) {
+    strlcpy(ice->TurnUrl, ctx.TurnUrl, sizeof(ice->TurnUrl));
+    strlcpy(ice->TurnUser, user, sizeof(ice->TurnUser));
+    strlcpy(ice->TurnPass, pass, sizeof(ice->TurnPass));
+  }
+  return true;
 }
 
 /**
@@ -1307,7 +1338,8 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
   }
 
   char request_id[SOCKETIO_REQUEST_ID_MAX_LEN] = "";
-  SioIceServers ice = {};
+  static SioIceServers ice;  /* about 0.5 KB, not on the stack of the Socket.IO task. Only this task decodes */
+  memset(&ice, 0, sizeof(ice));
   camera_protocol_WebRtc msg = camera_protocol_WebRtc_init_zero;
   SioPbStringBuffer request_id_buf = { request_id, sizeof(request_id) };
   SioPbStringBuffer sdp_buf = { WebRtcSdp, WEBRTC_SDP_MAX_LEN };
@@ -1338,7 +1370,7 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
 
   switch (msg.message_type) {
     case camera_protocol_WebRtcMsgType_WEBRTC_MSG_TYPE_REQUEST: {
-      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN (not used), video quality " +
+      SystemLog.AddEvent(LogLevel_Info, "WebRTC: request " + request + ", " + String(ice.Count) + " STUN, " + String(ice.Turn) + " TURN" + String(('\0' != ice.TurnUrl[0]) ? " (own relay over UDP)" : "") + ", video quality " +
                                           String(msg.video_settings.video_quality) + ", fps " + String(msg.video_settings.video_fps));
       if ('\0' == request_id[0]) {
         break;
@@ -1348,7 +1380,7 @@ void SocketIoComm::HandleWebRtc(const SioPacket *i_packet, const uint8_t *i_data
       for (int i = 0; i < ice.Count; i++) {
         urls[i] = ice.Urls[i];
       }
-      if ((false == WebRtc_Offer(urls, ice.Count, WebRtcSdp, WEBRTC_SDP_MAX_LEN)) || (false == SendWebRtcOffer(WebRtcSdp))) {
+      if ((false == WebRtc_Offer(urls, ice.Count, ice.TurnUrl, ice.TurnUser, ice.TurnPass, WebRtcSdp, WEBRTC_SDP_MAX_LEN)) || (false == SendWebRtcOffer(WebRtcSdp))) {
         SystemLog.AddEvent(LogLevel_Warning, F("WebRTC: offer failed, request "), request);
         WebRtcRequestId[0] = '\0';
       }

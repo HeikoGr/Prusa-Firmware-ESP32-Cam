@@ -56,6 +56,9 @@ static volatile bool CmdResult = false;
 static char *SdpBuf = NULL;                     ///< WEBRTC_SDP_MAX_LEN, PSRAM
 static char CandidateBuf[WEBRTC_CANDIDATE_MAX_LEN];
 static char StunUrls[WEBRTC_STUN_SERVERS_MAX][WEBRTC_STUN_URL_LEN];
+static char TurnUrl[WEBRTC_STUN_URL_LEN];       ///< "turn:host:port", empty = no TURN relay
+static char TurnUser[128];
+static char TurnPass[128];
 static int StunCount = 0;
 static volatile PeerConnectionState PcState = PEER_CONNECTION_CLOSED;
 static volatile uint32_t OfferMillis = 0;
@@ -131,8 +134,16 @@ static void WebRtc_TaskPeer(void *pvParameters) {
       config.video_codec = CODEC_H264;
       config.datachannel = DATA_CHANNEL_NONE;
       config.on_request_keyframe = WebRtc_OnRequestKeyframe;
-      for (int i = 0; i < StunCount; i++) {
-        config.ice_servers[i].urls = StunUrls[i];
+      /* TURN first: its Allocate answer gives the srflx address too, the STUN request is skipped then */
+      int n = 0;
+      if ('\0' != TurnUrl[0]) {
+        config.ice_servers[n].urls = TurnUrl;
+        config.ice_servers[n].username = TurnUser;
+        config.ice_servers[n].credential = TurnPass;
+        n++;
+      }
+      for (int i = 0; (i < StunCount) && (n < 5); i++) {
+        config.ice_servers[n++].urls = StunUrls[i];
       }
       CmdResult = false;
       Pc = peer_connection_create(&config);
@@ -395,7 +406,7 @@ static bool WebRtc_Command(WebRtcCmd_enum i_cmd) {
  * @param size_t - size of the output
  * @return bool - true = offer created
  */
-bool WebRtc_Offer(const char *const *i_stun, int i_count, char *o_sdp, size_t i_size) {
+bool WebRtc_Offer(const char *const *i_stun, int i_count, const char *i_turn_url, const char *i_turn_user, const char *i_turn_pass, char *o_sdp, size_t i_size) {
   if (false == WebRtc_Start()) {
     return false;
   }
@@ -406,6 +417,12 @@ bool WebRtc_Offer(const char *const *i_stun, int i_count, char *o_sdp, size_t i_
   StunCount = (i_count < WEBRTC_STUN_SERVERS_MAX) ? i_count : WEBRTC_STUN_SERVERS_MAX;
   for (int i = 0; i < StunCount; i++) {
     strlcpy(StunUrls[i], i_stun[i], WEBRTC_STUN_URL_LEN);
+  }
+  TurnUrl[0] = '\0';
+  if ((true == WEBRTC_TURN_ENABLE) && (NULL != i_turn_url) && ('\0' != i_turn_url[0]) && (NULL != i_turn_user) && (NULL != i_turn_pass)) {
+    strlcpy(TurnUrl, i_turn_url, sizeof(TurnUrl));
+    strlcpy(TurnUser, i_turn_user, sizeof(TurnUser));
+    strlcpy(TurnPass, i_turn_pass, sizeof(TurnPass));
   }
   bool ret = WebRtc_Command(WebRtcCmd_Offer);
   if ((true == ret) && (strlen(SdpBuf) < i_size)) {
@@ -482,7 +499,7 @@ void WebRtc_GetStatus(WebRtcStatus_t *o_status) {
 
 #else
 
-bool WebRtc_Offer(const char *const *, int, char *, size_t) {
+bool WebRtc_Offer(const char *const *, int, const char *, const char *, const char *, char *, size_t) {
   return false;
 }
 bool WebRtc_Answer(const char *) {

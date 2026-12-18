@@ -29,7 +29,7 @@ struct WebRtcStatus_t {
   uint32_t SendErrors;      ///< frames not sent in the current session
 };
 
-bool WebRtc_Offer(const char *const *, int, char *, size_t);
+bool WebRtc_Offer(const char *const *, int, const char *, const char *, const char *, char *, size_t);
 bool WebRtc_Answer(const char *);
 bool WebRtc_Candidate(const char *);
 void WebRtc_Hangup();
