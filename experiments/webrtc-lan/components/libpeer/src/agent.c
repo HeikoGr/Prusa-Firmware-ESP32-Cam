@@ -441,7 +441,7 @@ void agent_set_remote_description(Agent* agent, char* description) {
     } else if (strncmp(line_start, "a=ice-pwd:", strlen("a=ice-pwd:")) == 0) {
       strncpy(agent->remote_upwd, line_start + strlen("a=ice-pwd:"), line_end - line_start - strlen("a=ice-pwd:"));
 
-    } else if (strncmp(line_start, "a=candidate:", strlen("a=candidate:")) == 0) {
+    } else if ((strncmp(line_start, "a=candidate:", strlen("a=candidate:")) == 0) && (agent->remote_candidates_count < AGENT_MAX_CANDIDATES)) {
       if (ice_candidate_from_description(&agent->remote_candidates[agent->remote_candidates_count], line_start, line_end) == 0) {
         for (i = 0; i < agent->remote_candidates_count; i++) {
           if (strcmp(agent->remote_candidates[i].foundation, agent->remote_candidates[agent->remote_candidates_count].foundation) == 0) {
@@ -469,8 +469,12 @@ void agent_update_candidate_pairs(Agent* agent) {
   // Please set gather candidates before set remote description
   agent->candidate_pairs_num = 0;
   for (i = 0; i < agent->local_candidates_count; i++) {
+    /* all checks are sent from the host socket: a pair with the local srflx/relay candidate repeats the host pair */
+    if (agent->local_candidates[i].type != ICE_CANDIDATE_TYPE_HOST) {
+      continue;
+    }
     for (j = 0; j < agent->remote_candidates_count; j++) {
-      if (agent->local_candidates[i].addr.family == agent->remote_candidates[j].addr.family) {
+      if ((agent->local_candidates[i].addr.family == agent->remote_candidates[j].addr.family) && (agent->candidate_pairs_num < AGENT_MAX_CANDIDATE_PAIRS)) {
         agent->candidate_pairs[agent->candidate_pairs_num].local = &agent->local_candidates[i];
         agent->candidate_pairs[agent->candidate_pairs_num].remote = &agent->remote_candidates[j];
         agent->candidate_pairs[agent->candidate_pairs_num].priority = agent->local_candidates[i].priority + agent->remote_candidates[j].priority;
@@ -488,6 +492,40 @@ void agent_update_candidate_pairs(Agent* agent) {
       LOGI("[%d] %s > %s", i, local_addr_string, remote_addr_string);
     }
   }
+}
+
+/* trickled remote candidate: added with its pairs, the running checks of the other pairs continue */
+int agent_add_remote_candidate(Agent* agent, char* description, char* end) {
+  int i;
+  IceCandidate* candidate;
+  if (agent->remote_candidates_count >= AGENT_MAX_CANDIDATES) {
+    LOGW("too many remote candidates");
+    return -1;
+  }
+  candidate = &agent->remote_candidates[agent->remote_candidates_count];
+  if (ice_candidate_from_description(candidate, description, end) != 0) {
+    return -1;
+  }
+  for (i = 0; i < agent->remote_candidates_count; i++) {
+    if ((agent->remote_candidates[i].addr.family == candidate->addr.family) && (agent->remote_candidates[i].addr.port == candidate->addr.port) &&
+        (((candidate->addr.family == AF_INET) && (agent->remote_candidates[i].addr.sin.sin_addr.s_addr == candidate->addr.sin.sin_addr.s_addr)) ||
+         ((candidate->addr.family == AF_INET6) && (memcmp(&agent->remote_candidates[i].addr.sin6.sin6_addr, &candidate->addr.sin6.sin6_addr, sizeof(candidate->addr.sin6.sin6_addr)) == 0)))) {
+      return 0;
+    }
+  }
+  agent->remote_candidates_count++;
+  for (i = 0; i < agent->local_candidates_count; i++) {
+    if ((agent->local_candidates[i].type == ICE_CANDIDATE_TYPE_HOST) && (agent->local_candidates[i].addr.family == candidate->addr.family) &&
+        (agent->candidate_pairs_num < AGENT_MAX_CANDIDATE_PAIRS)) {
+      IceCandidatePair* pair = &agent->candidate_pairs[agent->candidate_pairs_num++];
+      pair->local = &agent->local_candidates[i];
+      pair->remote = candidate;
+      pair->priority = agent->local_candidates[i].priority + candidate->priority;
+      pair->state = ICE_CANDIDATE_STATE_FROZEN;
+      pair->conncheck = 0;
+    }
+  }
+  return 0;
 }
 
 int agent_connectivity_check(Agent* agent) {
