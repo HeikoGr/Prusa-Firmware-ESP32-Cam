@@ -64,13 +64,13 @@
 # Before running this script, ensure the following steps have been completed:
 # The commands are run from the root folder of the project (Linux or WSL on Windows).
 # 1. Download arduino-cli to the root folder of the project:
-#    wget https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz
+#    wget https://github.com/arduino/arduino-cli/releases/download/v1.6.1/arduino-cli_1.6.1_Linux_64bit.tar.gz
 # 2. Extract the downloaded archive:
-#    tar -zxvf arduino-cli_1.6.0_Linux_64bit.tar.gz arduino-cli
+#    tar -zxvf arduino-cli_1.6.1_Linux_64bit.tar.gz arduino-cli
 # 3. Install zip, python3 and pyserial:
 #    sudo apt-get install zip python3 python3-serial
 #
-# 4. Run the script: ./fw_build.sh
+# 4. Run the script: ./fw_build.sh  (all boards) or ./fw_build.sh <board folder> ... (e.g. xiao-esp32-s3)
 #    The script uses the local configuration file arduino-cli.yaml from the root folder of the project.
 #    When the file does not exist, the script creates it. Do not run "./arduino-cli config init". The configuration contains:
 #    board_manager:
@@ -96,6 +96,13 @@
 
 # ---------------------------------------------
 set -e
+
+# Optional arguments: the boards to build (names of the build folders, e.g. "./fw_build.sh xiao-esp32-s3 esp32-cam"),
+# without arguments all boards. Used by .github/workflows/release.yml to build the boards in parallel.
+BOARDS="$*"
+want_board() {
+   [ -z "$BOARDS" ] || [[ " $BOARDS " == *" $1 "* ]]
+}
 
 if [ -d "build" ]; then
    rm -rf build
@@ -141,6 +148,7 @@ build_start=`date`
 
 # ----------------- ESP32-CAM -----------------
 # enable and build Ai Thinker board
+if want_board esp32-cam; then
 echo "----------------------------------------------"
 echo "Building Ai Thinker board"
 mkdir -p ../build/esp32-cam
@@ -158,9 +166,11 @@ cp ../build/esp32-cam/ESP32_PrusaConnectCam.ino.bin ../build/output/ESP32_PrusaC
 
 cd ../build/esp32-cam && zip -r ../esp32-cam.zip . && cd -
 mv ../build/esp32-cam.zip ../build/output/
+fi
 
 # ----------------- ESP32-WROVER-DEV -----------------
 # enable and build ESP32 Wrover Dev board
+if want_board esp32-wrover-dev; then
 echo "----------------------------------------------"
 echo "Building ESP32 Wrover Dev board"
 mkdir ../build/esp32-wrover-dev
@@ -178,9 +188,11 @@ cp ../build/esp32-wrover-dev/ESP32_PrusaConnectCam.ino.bin ../build/output/ESP32
 
 cd ../build/esp32-wrover-dev && zip -r ../esp32-wrover-dev.zip . && cd -
 mv ../build/esp32-wrover-dev.zip ../build/output/
+fi
 
 # ----------------- ESP32-S3-CAM EYE 2.2 -----------------
 # build ESP32-S3-EYE 2.2 board
+if want_board esp32-s3-eye-22; then
 echo "----------------------------------------------"
 echo "Building ESP32-S3-EYE 2.2 board"
 mkdir ../build/esp32-s3-eye-22
@@ -198,9 +210,11 @@ cp ../build/esp32-s3-eye-22/ESP32_PrusaConnectCam.ino.bin ../build/output/ESP32S
 
 cd ../build/esp32-s3-eye-22 && zip -r ../esp32-s3-eye-22.zip . && cd -
 mv ../build/esp32-s3-eye-22.zip ../build/output/
+fi
 
 # ----------------- XIAO ESP32-S3 Sense -----------------
 # build XIAO ESP32-S3 Sense
+if want_board xiao-esp32-s3; then
 echo "----------------------------------------------"
 echo "Building XIAO ESP32-S3 Sense"
 mkdir ../build/xiao-esp32-s3
@@ -218,9 +232,11 @@ cp ../build/xiao-esp32-s3/ESP32_PrusaConnectCam.ino.bin ../build/output/XIAO_ESP
 
 cd ../build/xiao-esp32-s3 && zip -r ../xiao-esp32-s3.zip . && cd -
 mv ../build/xiao-esp32-s3.zip ../build/output/
+fi
 
 # ----------------- ESP32-S3-CAM -----------------
 # build ESP32-S3-CAM
+if want_board esp32-s3-cam; then
 echo "----------------------------------------------"
 echo "Building ESP32-S3-CAM"
 mkdir ../build/esp32-s3-cam
@@ -238,9 +254,11 @@ cp ../build/esp32-s3-cam/ESP32_PrusaConnectCam.ino.bin ../build/output/esp32-s3-
 
 cd ../build/esp32-s3-cam && zip -r ../esp32-s3-cam.zip . && cd -
 mv ../build/esp32-s3-cam.zip ../build/output/
+fi
 
 # ----------------- ESP32-S3 WROOM FREENOVE -----------------
 # build ESP32-S3 WROOM FREENOVE
+if want_board esp32-s3-wroom-freenove; then
 echo "----------------------------------------------"
 echo "Building ESP32-S3 WROOM FREENOVE board"
 mkdir ../build/esp32-s3-wroom-freenove
@@ -258,9 +276,11 @@ cp ../build/esp32-s3-wroom-freenove/ESP32_PrusaConnectCam.ino.bin ../build/outpu
 
 cd ../build/esp32-s3-wroom-freenove && zip -r ../esp32-s3-wroom-freenove.zip . && cd -
 mv ../build/esp32-s3-wroom-freenove.zip ../build/output/
+fi
 
 # ----------------- M5STACK TIMERCAMERA -----------------
 # build M5Stack TimerCamera
+if want_board m5stack-timercam; then
 echo "----------------------------------------------"
 echo "Building M5Stack TimerCamera board"
 mkdir ../build/m5stack-timercam
@@ -278,9 +298,11 @@ cp ../build/m5stack-timercam/ESP32_PrusaConnectCam.ino.bin ../build/output/M5STA
 
 cd ../build/m5stack-timercam && zip -r ../m5stack-timercam.zip . && cd -
 mv ../build/m5stack-timercam.zip ../build/output/
+fi
 
 # ----------------- M5STACK UNIT CAMS3 -----------------
 # build M5Stack Unit CamS3
+if want_board m5stack-unit-cams3; then
 echo "----------------------------------------------"
 echo "Building M5Stack Unit CamS3 board"
 mkdir ../build/m5stack-unit-cams3
@@ -298,6 +320,7 @@ cp ../build/m5stack-unit-cams3/ESP32_PrusaConnectCam.ino.bin ../build/output/ESP
 
 cd ../build/m5stack-unit-cams3 && zip -r ../m5stack-unit-cams3.zip . && cd -
 mv ../build/m5stack-unit-cams3.zip ../build/output/
+fi
 
 # --------------------------------------------------------
 # Print build completion message
