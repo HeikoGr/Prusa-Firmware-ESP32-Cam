@@ -14,7 +14,12 @@
 >
 > **Two builds:** the **ESP-IDF build** in [`idf/`](idf/README.md) has everything including the live video
 > (WebRTC needs its own sdkconfig). The Arduino IDE / arduino-cli build (`fw_build.sh`) is the same firmware
-> **without** the live video.
+> **without** the live video. Live video works only on the **XIAO ESP32-S3 Sense** (the ESP-IDF build is set up
+> for this board; the classic ESP32 boards cannot run the H.264 encoder).
+>
+> **Release files:** the workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) builds both on a
+> tag `v*`: `XIAO_ESP32S3_WebRTC_*_web-update.bin` (web update, live video), `*_usb-flash-0x0.bin` (complete image for
+> USB at 0x0, clears the settings), `*_elf.zip` (for the crash dump in the log) and the Arduino files of all boards.
 >
 > **WiFi setup:** no credentials are needed in the source. After flashing, connect to the WiFi
 > `ESP32_camera` (password `12345678`) and enter your network at http://192.168.0.1.
