@@ -3,9 +3,11 @@ ESP32_PrusaConnectCam/build/
 **/build/
 *.bin
 
-# OS / editor cruft
+# OS / editor cruft (local editor settings have absolute paths)
 .DS_Store
 Thumbs.db
+.vscode/
+__pycache__/
 
 # Local WiFi credentials
 .credentials

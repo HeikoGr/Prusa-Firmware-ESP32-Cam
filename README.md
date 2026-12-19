@@ -2,13 +2,19 @@
 
 **As featured on Hackaday:** [Camera Upgrades For 3D Printers](https://hackaday.com/2026/11/25/camera-upgrades-for-3d-printers/) (25 Nov 2026).
 
-> ## ⚡ Variant branch: `xiao-esp32s3-ov5640-1.1.4`
+> ## ⚡ Variant: branch `master`
 > This branch is a customised build of the upstream firmware (base **v1.1.4**) for the
 > **Seeed Studio XIAO ESP32-S3 Sense** board fitted with an **OV5640** autofocus camera.
-> It adds OV5640 autofocus, software digital zoom + pan/tilt, an exposure lock,
-> fine image tuning, save/restore presets, on-device SD recovery/file management,
-> PrusaLink auto-timelapse, and more. See **[ESP32_PrusaConnectCam/CHANGELOG.md](ESP32_PrusaConnectCam/CHANGELOG.md)**
+> It adds **live video in Prusa Connect and the Prusa app** (WebRTC, H.264), OV5640 autofocus,
+> software digital zoom + pan/tilt, an exposure lock, fine image tuning, save/restore presets,
+> a timelapse video (MJPEG-AVI) with PrusaLink auto-timelapse, on-device SD recovery/file management,
+> an MJPEG stream for up to three viewers, security fixes, and more.
+> See **[ESP32_PrusaConnectCam/CHANGELOG.md](ESP32_PrusaConnectCam/CHANGELOG.md)**
 > for the full, dated list of every change (variant version `1.1.4-xiao-ov5640.NN`).
+>
+> **Two builds:** the **ESP-IDF build** in [`idf/`](idf/README.md) has everything including the live video
+> (WebRTC needs its own sdkconfig). The Arduino IDE / arduino-cli build (`fw_build.sh`) is the same firmware
+> **without** the live video.
 >
 > **WiFi setup:** no credentials are needed in the source. After flashing, connect to the WiFi
 > `ESP32_camera` (password `12345678`) and enter your network at http://192.168.0.1.
@@ -56,6 +62,8 @@ What we need for functionality:
 - Serial console configuration [here](#serial_cfg)
 - WEB API [here](#rest)
 - Video stream [here](#stream)
+- Live video in Prusa Connect and the Prusa app (WebRTC) [here](#webrtc)
+- Security [here](#security)
 - Manual camera focus [here](#man_focus)
 - External temperature sensor DHT22/DHT11 [here](#ext_temp)
 - Potential issue [here](#issue)
@@ -166,22 +174,36 @@ In this same tab you should also configure a few image settings:
 - Clicking **Refresh snapshot** will refresh the image you see on the page.
 - We should now have completed setting up the camera.
 
-While we are on the ESP camera's configuration page, let's take a quick look at the other options it offers:
-- Camera configuration tab contains
-  - Camera cip settings
-  - Authentication token setting
-  - Camera flash settings
-- Wi-Fi configuration tab contains
+While we are on the ESP camera's configuration page, let's take a quick look at the other options it offers. The home page
+shows the last photo; **Start stream** shows the MJPEG stream in its place. The tabs:
+- **Camera** tab contains
+  - Prusa Connect token (shown masked, only the first 2 characters) and fingerprint, trigger interval
+  - Image quality, photo and stream resolution, brightness, contrast, saturation, rotation, mirror and flip
+  - LED light and flash, flash duration, saving the photos to the microSD card
+  - Exposure, gain and white balance (automatic or manual), stabilising the exposure, sensor corrections
+  - Saving and restoring the camera settings as a preset
+- **Focus & zoom** tab contains
+  - Autofocus of the OV5640 with an autofocus module: focus now, continuous focus, hold focus, release the lens, status
+  - Digital zoom and the position of the zoomed image (pan/tilt), the maximum depends on the resolution of the photo
+- **Timelapse** tab contains
+  - Timelapse video (MJPEG-AVI on the microSD card, one frame with each photo): start/stop, the recording so far plays in the page
+  - The files on the microSD card: download and delete
+  - **Record every print**: with the connection to the printer over PrusaLink (IP address and API key of the printer) the
+    recording starts and stops with each print
+- **Wi-Fi** tab contains
   - Setting the wifi network to which the camera can connect
   - The possibility of turning off the service AP
   - Option to set static IP addresses for WiFi networks to which the camera connects
   - Wi-Fi Enterprise (WPA2-Enterprise, PEAP-MSCHAPv2, without certificate). **Experimental, not tested yet**
 - On the **Authentication** tab, you can set a password to access the configuration page. Default login is admin:admin.
+- The **Temperature** tab: external sensor DHT22/DHT11, see [here](#ext_temp).
 - The **System tab** provides several advanced options such as:
+  - Status: Prusa Connect (HTTP and Socket.IO), Wi-Fi, uptime, MCU temperature, free RAM (and the lowest value since the start) and PSRAM, firmware version, variant and build.
+  - Micro SD card: status, capacity and usage, **Recover / Reformat SD**.
   - Setting a Hostname (mDNS record) for easier future access to the configuration page over the local network.
   - For a manual firmware update, select the firmware file for your board (for example **ESP32_PrusaConnectCam.ino.bin** for Ai-Thinker ESP32-cam, the file name is in the documentation of each board) and click **Update from File**. Afterwards, reboot the camera.
-  - Update from cloud. To check for firmware updates, select **Check Update from cloud**. If a newer version is available, click **Update from cloud**. Note that the camera has to be connected to the Internet, before using these functions. **The update from the cloud does not work in the versions 1.1.x**, update from these versions manually with the file, see [Troubleshooting](#issue).
-  - Setting **log level** and getting logs from the camera. To get the logs, it is necessary to have a micro SD card formatted to **FAT32** inserted in the camera!
+  - Update from cloud: **off in this variant** (`ENABLE_OTA_CLOUD_UPDATE` in `mcu_cfg.h`), the cloud has only the upstream firmware. Update with the file.
+  - Setting **log level** and getting logs from the camera (**Get logs**, **Boot log**, **Error log**; routine log messages on/off). To get the logs of earlier starts, it is necessary to have a micro SD card formatted to **FAT32** inserted in the camera!
   - Check the status of uploading the image to Prusa Connect using the **PrusaConnect Status:** variable.
 
 **Interesting improvements.** There is a protective film on the camera module. The protective film needs to be removed from the lens.
@@ -241,6 +263,8 @@ The approximate boot time of the device is 15-20 seconds.
 ## Debug logs
 
 It is possible to save debug logs to a microSD card, but the card must be formatted to FAT32. Currently, the maximum tested capacity for a microSD card is 32GB. Debug logs are saved as plain text. A new log file is created for each start of the camera: `SysLog_0000.log`, `SysLog_0001.log`, ... Each file has up to 1 MB, the 100 newest files are kept on the card. The log of the current start can be downloaded from the **System** tab (**Get logs**).
+
+**After a crash** (ESP-IDF build) the log of the next start has the summary of the crash dump: `Crash dump: task ..., PC ..., ELF ...` and `Crash backtrace: ...`. The addresses are resolved with the ELF file of the same build (the ELF id must match): `xtensa-esp32s3-elf-addr2line -pfiaC -e build/ESP32_PrusaConnectCam.elf <addresses>`. A firmware that crashes before it ran 60 s with Wi-Fi is replaced by the previous one at the next start (rollback).
 
 - **ESP32-S3 boards:** the microSD card can be inserted and removed while the camera is running. Logging to the card starts automatically when the card is inserted.
 - **ESP32 boards** (Ai-Thinker ESP32-cam, ...): the microSD card is detected only during the start of the camera. Insert the card before powering on the camera, or restart the camera after inserting the card.
@@ -307,11 +331,63 @@ The camera offers a web API, allowing several operations to be performed through
 | http://IP/tl_frame?n=0    | One frame of the running or last timelapse       |
 | http://IP/get_temp        | Get temperature from external sensor             |
 | http://IP/get_hum         | Get humidity from external sensor                |
+| http://IP/get_bootlog     | Log of the start                                 |
+| http://IP/get_errorlog    | Warnings and errors of the current start         |
+| http://IP/stream.mjpg     | MJPEG stream (up to three viewers)               |
+| http://IP/stream_stop?id=N | Stop one stream (without `id`: all streams)     |
+| http://IP/zoom?level=N    | Digital zoom                                     |
+| http://IP/pantilt?pan=X&tilt=Y | Position of the zoomed image (`&save` keeps it) |
+| http://IP/lock_exposure   | Lock the exposure to the current level           |
+| http://IP/cam_save        | Save the camera settings as a preset             |
+| http://IP/cam_load        | Load the saved preset                            |
+| http://IP/af_single       | Autofocus now (OV5640 with autofocus)            |
+| http://IP/af_continuous   | Continuous autofocus                             |
+| http://IP/af_pause        | Hold the focus                                   |
+| http://IP/af_release      | Release the lens                                 |
+| http://IP/af_status       | Autofocus status                                 |
+| http://IP/tl_video?start  | Start the timelapse video (`?stop`, `?status`)   |
+| http://IP/sd_list         | Files on the microSD card                        |
+| http://IP/sd_get?path=... | Download a file of the timelapse folder          |
+| http://IP/prusalink_status | Printer state over PrusaLink                    |
+| http://IP/pl_auto?on      | Record every print on/off (`?off`)               |
+
+Requests of another web site (a page in the browser that calls the camera: header `Sec-Fetch-Site: cross-site` or a
+foreign `Origin`) are answered with **403**, except `stream.mjpg` and `saved-photo.jpg`. Scripts and tools such as curl or
+Home Assistant send no such header and are not affected. With the login enabled (tab **Authentication**) every request needs it.
 
 <a name="stream"></a>
 ## Video stream 
 
 The video stream is available at **http://IP/stream.mjpg**. The web page shows it with **Start stream** in place of the photo. Up to three streams can run at the same time, e.g. in several browser windows. They share the frames of the camera, so each one gets at most the frame rate of the camera; over a weak WiFi connection each additional stream makes all of them slower. Its resolution is set in the **Camera** tab (**Stream resolution**), a smaller one runs smoother. Photos keep the photo resolution; if the two differ, the stream pauses for about a second for each photo.
+
+<a name="webrtc"></a>
+## Live video in Prusa Connect and the Prusa app (WebRTC)
+
+Only in the **ESP-IDF build** ([`idf/README.md`](idf/README.md)). The camera reports the feature `WebRtc` to Prusa Connect;
+the live view in Prusa Connect and in the Prusa app then plays H.264 video (320×240, 12 fps, software encoder) over WebRTC.
+One viewer at a time. During the live video the photo for Prusa Connect, the MJPEG stream and the photos on the SD card
+are 320×240; afterwards the camera returns to the configured resolution (the switch takes about 1 s).
+
+- **Same network (Wi-Fi):** the connection is direct and starts in about a second.
+- **Mobile data:** the phone and the camera cannot reach each other directly (carrier NAT, also over IPv6); the video
+  runs over a TURN relay of Prusa, which the app requests. Prusa seems to allow one relay per account at a time: shortly
+  after a stream the first request often gets none, the app asks again after about 20 s and then connects. The camera
+  cannot request a relay of its own (Prusa answers 486, allocation quota reached).
+- **Diagnostics:** `/status` shows the state under `webrtc` (state, fps, kbit/s, free internal RAM, IPv6 self test);
+  the log has the details of each request and the ICE checks every 5 s.
+
+Settings: `WEBRTC_*` in `ESP32_PrusaConnectCam/mcu_cfg.h`.
+
+<a name="security"></a>
+## Security
+
+- **Enable the login** (tab **Authentication**) and set an own password; without it every device in the local network
+  can change the settings and upload a firmware. The default login is admin:admin. The login is HTTP Basic Auth without
+  encryption: it protects against casual access in the local network, not against someone who reads the traffic.
+- Requests of other web sites are blocked (see [WEB API](#rest)).
+- The Prusa Connect token is shown only masked on the web page. Passwords (Wi-Fi, login, PrusaLink) are never shown or logged.
+- The service AP has the fixed password `12345678`; it is switched off after the connection to the Wi-Fi.
+- Firmware files are not signed: anybody with access to the web page can upload a firmware.
 
 <a name="man_focus"></a>
 ## Manual camera focus

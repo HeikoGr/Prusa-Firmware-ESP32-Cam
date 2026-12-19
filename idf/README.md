@@ -27,13 +27,38 @@ idf.py set-target esp32s3 build
 
 The firmware for the web update is `build/ESP32_PrusaConnectCam.bin`.
 
+`dependencies.lock` is committed: it fixes the versions of the managed components (e.g. `espressif/esp32-camera`), a new
+checkout builds with the tested versions. `idf.py update-dependencies` takes newer versions; test before committing the lock.
+
+Keep `build/ESP32_PrusaConnectCam.elf` of each firmware that runs on a camera: the crash dump in the log (see below) is
+resolved with it.
+
+The web update writes the firmware, the camera starts it after a reboot (`/action_reboot` or the System tab). The
+first line of `/get_logs` after the start shows the ELF id (`ELF xxxxxxxxx`) of the running firmware; the build date there
+can be the one of an earlier build.
+
 ## Live video
 
 See `mcu_cfg.h` (WEBRTC CFG) and `src/webrtc/webrtc.cpp`. Prusa Connect / the Prusa app sends a WebRTC request over
-Socket.IO, the camera answers with the offer. During the session the sensor runs in YUV 320x240 (12 fps H.264, about
+Socket.IO, the camera answers with the offer. During the session the sensor runs in YUV 320x240 (12 fps H.264, at most
 300 kbit/s); the photo for Prusa Connect, the MJPEG stream and the photos on the SD card come from the same frames (software
 JPEG, 320x240), the timelapse video skips these frames. After the session the camera returns to the configured resolution.
 `/status` shows the state under `webrtc`.
+
+Connection: host candidates IPv4 and IPv6, srflx over the STUN server of the request. Over mobile data the video needs the
+TURN relay of the Prusa app (see the main README). The TURN client of the camera is built in but off
+(`WEBRTC_TURN_ENABLE`, `WEBRTC_TURN_FALLBACK`): Prusa gives the camera and the app the same credentials and answers the
+camera with 486 (allocation quota reached).
+
+## Crash dump
+
+The core dump is written to the partition `coredump`. At the next start the log has its summary (`Crash dump: task ...,
+PC ..., ELF ...` and `Crash backtrace: ...`); afterwards the dump is erased. Resolve the addresses with the ELF of the
+crashed build (the ELF id must match):
+
+```
+xtensa-esp32s3-elf-addr2line -pfiaC -e build/ESP32_PrusaConnectCam.elf 0x4037c95a 0x42181e05 ...
+```
 
 ## Safety of the update
 
