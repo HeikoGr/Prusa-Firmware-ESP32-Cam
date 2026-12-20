@@ -46,7 +46,7 @@ JPEG, 320x240), the timelapse video skips these frames. After the session the ca
 `/status` shows the state under `webrtc`.
 
 Connection: host candidates IPv4 and IPv6, srflx over the STUN server of the request. Over mobile data the video needs the
-TURN relay of the Prusa app (see the main README). The TURN client of the camera is built in but off
+TURN relay of the Prusa app (see [`doc/video.md`](../doc/video.md#webrtc)). The TURN client of the camera is built in but off
 (`WEBRTC_TURN_ENABLE`, `WEBRTC_TURN_FALLBACK`): Prusa gives the camera and the app the same credentials and answers the
 camera with 486 (allocation quota reached).
 

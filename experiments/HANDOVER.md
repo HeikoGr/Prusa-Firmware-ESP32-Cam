@@ -1,8 +1,9 @@
 # Übergabe: Live-Video (H.264 / WebRTC) für die XIAO-Kamera in Prusa Connect
 
-Stand: 19.12.2026, Firmware **`1.1.4-xiao-ov5640.55`**, Branch **`master`** auf dem Fork (`fork`, HeikoGr) = lokal
-`feature/webrtc`. Diese Datei ist der Einstieg für eine neue Sitzung. Details stehen in `README.md` (Abschnitte
-WebRTC und Security), `idf/README.md`, `idf/components/libpeer/README.md` und `ESP32_PrusaConnectCam/CHANGELOG.md`.
+Stand: 20.12.2026, Firmware **`1.1.4-xiao-ov5640.55`** (Release `v1.1.4-xiao-ov5640.55` auf GitHub), Branch
+**`master`** auf dem Fork (`fork`, HeikoGr) = lokal `feature/webrtc`. Diese Datei ist der Einstieg für eine neue
+Sitzung. Details stehen in `doc/video.md` (Live-Video), `doc/security.md`, `idf/README.md`,
+`idf/components/libpeer/README.md` und `ESP32_PrusaConnectCam/CHANGELOG.md`.
 
 ## Ziel und Stand in Kürze
 
@@ -16,7 +17,8 @@ Die Prusa App bzw. Prusa Connect soll von der XIAO ESP32-S3 Sense + OV5640 ein L
 | Einbau in die normale Firmware | **fertig**: ESP-IDF-Build in `idf/` (Arduino als ESP-IDF-Komponente) |
 | Arduino-Build (`fw_build.sh`) | baut weiter alle Boards, aber **ohne** WebRTC (Fotos, MJPEG) |
 | Sicherheit | Audit erledigt (v55): STUN-Parser, SDP, CSRF-Sperre, Token-Maske, Hostname-Prüfung |
-| Release-Binaries | `.github/workflows/release.yml`: Tag `v*` baut alle Boards plus XIAO-WebRTC und legt ein Release an |
+| Release-Binaries | **fertig**: `.github/workflows/release.yml`, erstes Release `v1.1.4-xiao-ov5640.55` mit 19 Dateien |
+| Dokumentation | README ist eine kurze Startseite, die Themen liegen in `doc/*.md` (siehe unten) |
 
 ## Branches
 
@@ -50,6 +52,42 @@ Die Prusa App bzw. Prusa Connect soll von der XIAO ESP32-S3 Sense + OV5640 ein L
   (bisher in `scratchpad/elf_<id>/`; das Release legt sie als `*_elf.zip` bei).
 - Während Tests: eine Hintergrundschleife fragt `/status` und `/get_logs` alle 3–4 s ab und speichert sie, so bleiben
   die Daten auch bei einem Absturz erhalten. Nach Tests die Kamera neu starten.
+
+## Releases und Workflow
+
+- **Neues Release:** `FW_VARIANT_VERSION` in `mcu_cfg.h` erhöhen, Eintrag `## 1.1.4-xiao-ov5640.NN — Datum` im
+  CHANGELOG, committen, pushen, dann Tag `v1.1.4-xiao-ov5640.NN` setzen und pushen. Der Workflow baut und legt das
+  Release an, die Notizen kommen aus dem CHANGELOG-Abschnitt der Version. Tags mit `-rc` werden Vorabversionen.
+- „Run workflow“ (von Hand) baut nur, die Dateien liegen als Artefakte am Lauf.
+- **Jobs:** 8 Arduino-Boards als Matrix parallel (`fw_build.sh <board-ordner>`; ohne Argument baut das Skript weiter
+  alle Boards nacheinander), ESP-IDF-Build im Container `espressif/idf:v6.1.1`, danach der Release-Job.
+- **Dateien:** `XIAO_ESP32S3_WebRTC_<ver>_web-update.bin`, `…_usb-flash-0x0.bin` (komplettes Abbild ab 0x0, löscht
+  die Einstellungen, weil es den NVS-Bereich mit 0xFF füllt), `…_elf.zip`, dazu `.bin`/`.zip` aller Arduino-Boards.
+- **Caches:** `~/.arduino15`, kompilierter Core pro Board (`~/.cache/arduino`), ccache und `managed_components` des
+  ESP-IDF-Builds, `esp_h264`. Im Container-Job relative Pfade nutzen (`github.workspace` ist dort der Host-Pfad).
+- **Laufzeiten:** alter Workflow knapp 13 min (Boards nacheinander 12,5 min). Neuer Workflow, erster Lauf mit leeren
+  Caches: 7,5 min (Arduino-Matrix 3,5–4 min, ESP-IDF 7,4 min). Mit gefüllten Caches noch nicht gemessen.
+- **Versionen (Stand 19.12.2026):** Actions checkout v7, cache v6, upload-artifact v7, download-artifact v8,
+  action-gh-release v3; arduino-cli 1.6.1. Bibliotheken, Arduino-Core 4.0.0, ESP-IDF 6.1.1, esp_h264 1.5.2 und
+  esp32-camera 2.2.0 sind die neuesten. Ältere Komponenten im Lock (RainMaker, esp-sr, w5500, …) gibt
+  `arduino-esp32` selbst vor, die Firmware nutzt sie nicht.
+- Lokal getestet: beide Builds aus einem frischen Klon, alle 8 Boards kompilieren.
+
+## Dokumentation
+
+| Datei | Inhalt |
+|---|---|
+| `README.md` | Startseite: Funktionen, welche Datei für welches Board, Schnellstart, Inhaltsverzeichnis |
+| `doc/installation.md` | Release-Dateien, Web-Update, USB, Browser-Flash, Bauen (Arduino, `fw_build.sh`, ESP-IDF) |
+| `doc/setup.md` | Prusa Connect, Web-Oberfläche Tab für Tab, Service-AP, Werksreset, Status-LED |
+| `doc/video.md` | MJPEG-Stream, Live-Video (WebRTC), Mobilfunk, warum nur die XIAO |
+| `doc/api.md` | Web-API, serielle Konsole (Anker `#serial_cfg`, darauf verweisen die Board-Anleitungen) |
+| `doc/hardware.md` | Ausstattung der Boards, microSD-Karte, Schutzfolie und Kühlung, Fokus, DHT-Sensor |
+| `doc/troubleshooting.md` | Logs, Crash Dump, häufige Probleme |
+| `doc/security.md` | Login, CSRF-Sperre, was geschützt ist und was nicht |
+| `doc/<Board>/README.md` | Board-Anleitungen von Prusa (Flashen, Pins); die XIAO-Anleitung nennt den Live-Video-Build |
+
+Alte, schon vorher kaputte Anker in Board-Anleitungen: `#different_mcu` (ESP32-S3-CAM, XIAO), `#ext_wifi` (XIAO).
 
 ## Wie die Live-Sitzung abläuft
 
@@ -107,7 +145,7 @@ Die Prusa App bzw. Prusa Connect soll von der XIAO ESP32-S3 Sense + OV5640 ein L
 2. Möglich: Kamera 32/16 MHz statt 48/16 MHz (weniger PSRAM-Last beim Encoder), PLI/Keyframe-Anforderung auswerten,
    mehrere Zuschauer.
 3. `/saved-photo.jpg` liefert gelegentlich 404: das liegt am Aufnahme-Zeitpunkt (`GetCameraCaptureSuccess`), nicht an der CSRF-Sperre.
-4. Release-Workflow: beim ersten Tag auf GitHub prüfen, ob beide Jobs grün sind.
+4. Release-Workflow: beim nächsten Tag die Laufzeit mit gefüllten Caches ansehen (vor allem ccache im ESP-IDF-Job).
 
 ## Arbeitsweise
 

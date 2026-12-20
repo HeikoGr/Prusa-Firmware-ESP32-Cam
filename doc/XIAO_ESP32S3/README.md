@@ -52,6 +52,22 @@ These are currently known or tested camera modules:
 <a name="flash_fw"></a>
 ## How to flash binary files to board from Linux/MAC/Windows
 
+#### Live video build (recommended for this board)
+
+The release has a build of this board with **live video in Prusa Connect and the Prusa app** (WebRTC, see
+[Video](../video.md#webrtc)):
+
+- `XIAO_ESP32S3_WebRTC_<version>_web-update.bin`: for the web update (tab **System**, **Update from File**). It uses the
+  same partitions as the Arduino build below, so a camera with the Arduino build can switch to it. The settings are kept.
+- `XIAO_ESP32S3_WebRTC_<version>_usb-flash-0x0.bin`: complete image for the first installation over USB, at address
+  0x0. It clears the settings:
+
+  ```
+  esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 XIAO_ESP32S3_WebRTC_<version>_usb-flash-0x0.bin
+  ```
+
+The files below are the Arduino build without live video.
+
 #### Partitions table for flashing FW
 
 However, for uploading the firmware, it's important to use this configuration of addresses and files:
@@ -140,7 +156,7 @@ To reset the settings to factory defaults, follow these instructions:
 - After disconnecting **GPIO2** from **ground**, the **FLASH LED** will **stop flashing**, and the MCU will **automatically reboot**.
 - Now the MCU is in the factory settings.
 
-The configuration can be reset also from the serial console with the command `resetcfg;`, see the [main instructions](../../README.md#serial_cfg).
+The configuration can be reset also from the serial console with the command `resetcfg;`, see the [main instructions](../api.md#serial_cfg).
 
 <a name="status_led"></a>
 ## Status LED

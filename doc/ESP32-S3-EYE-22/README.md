@@ -144,7 +144,7 @@ To reset the settings to factory defaults, follow these instructions:
 - The **STATUS LED** will **stop flashing**, and the MCU will **automatically reboot**.
 - Now the MCU is in the factory settings.
 
-The configuration can be reset also from the serial console with the command `resetcfg;`, see the [main instructions](../../README.md#serial_cfg).
+The configuration can be reset also from the serial console with the command `resetcfg;`, see the [main instructions](../api.md#serial_cfg).
 
 <a name="status_led"></a>
 ## Status LED
