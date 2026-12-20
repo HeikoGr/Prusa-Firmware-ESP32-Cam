@@ -8,6 +8,9 @@ Custom variant of the **Prusa ESP32 PrusaConnect Camera** firmware.
 - **Variant identifier:** `FW_VARIANT_VERSION` in `mcu_cfg.h`. Bump the trailing
   number every time you make a change, and add an entry below.
 - Target hardware: **Seeed XIAO ESP32-S3 Sense** with an **OV5640** camera module.
+- **Origin:** the variant up to `1.1.2-xiao-ov5640.44` is the work of **Sam Lovick**
+  ([SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam), branch
+  `xiao-esp32s3-ov5640`). This fork continues it from `.45` on.
 
 The variant string is shown at boot on the serial console and on the web
 interface (System section, "Variant" row).

@@ -1,10 +1,12 @@
 # PrusaConnect ESP32-CAM
 
 Firmware for ESP32 camera boards that sends photos of your 3D printer to [Prusa Connect](https://connect.prusa3d.com).
-This fork adds **live video in Prusa Connect and the Prusa app** for the **Seeed Studio XIAO ESP32-S3 Sense** with an
-**OV5640** autofocus camera, and many other features.
+This fork continues Sam Lovick's variant for the **Seeed Studio XIAO ESP32-S3 Sense** with an **OV5640** autofocus
+camera (see [Credit](#credit-and-license)) and adds **live video in Prusa Connect and the Prusa app**, and many other
+features.
 
-**As featured on Hackaday:** [Camera Upgrades For 3D Printers](https://hackaday.com/2026/11/25/camera-upgrades-for-3d-printers/) (25 Nov 2026).
+Sam Lovick's variant was **featured on Hackaday:**
+[Camera Upgrades For 3D Printers](https://hackaday.com/2026/11/25/camera-upgrades-for-3d-printers/) (25 Nov 2026).
 
 ## Features
 
@@ -72,6 +74,18 @@ The full guide with screenshots: [Setup](doc/setup.md).
 
 ## Credit and license
 
-This is an independent fork of [prusa3d/Prusa-Firmware-ESP32-Cam](https://github.com/prusa3d/Prusa-Firmware-ESP32-Cam)
-(base version 1.1.4), licensed **GPL-3.0** (see [LICENSE](LICENSE)). It is not affiliated with or endorsed by
+- **Sam Lovick** started this variant: the XIAO ESP32-S3 Sense + OV5640 firmware up to version
+  `1.1.2-xiao-ov5640.44` comes from his repository
+  [SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam) (branch
+  `xiao-esp32s3-ov5640`), which this fork continues. His write-ups:
+  [the firmware](https://lovickconsulting.com/2026/11/09/prusa-connect-camera-core-one-esp32-s3-ov5640/) and
+  [the Core One camera case](https://lovickconsulting.com/2026/12/13/core-one-camera-case-v2-parametric-openscad/).
+- **Camera case for the Prusa Core One:** Sam Lovick's parametric OpenSCAD case on
+  [Printables](https://www.printables.com/model/1907185-esp32-camera-mod-for-core-one-6x4-mm-magnets-and-d), a remix
+  of KeepTheBOX's [ESP32 Camera Mod for CORE One](https://www.printables.com/model/1193119-esp32-camera-mod-for-core-one)
+  (CC BY-NC-SA, like the original).
+- **Original firmware:** [prusa3d/Prusa-Firmware-ESP32-Cam](https://github.com/prusa3d/Prusa-Firmware-ESP32-Cam)
+  (base version 1.1.4) by Miroslav Pivovarsky and the contributors of the Prusa repository.
+
+The firmware is licensed **GPL-3.0** (see [LICENSE](LICENSE)). This project is not affiliated with or endorsed by
 Prusa Research.

@@ -22,6 +22,10 @@ Die Prusa App bzw. Prusa Connect soll von der XIAO ESP32-S3 Sense + OV5640 ein L
 
 ## Branches
 
+- **Herkunft:** Die XIAO/OV5640-Variante bis `1.1.2-xiao-ov5640.44` stammt von **Sam Lovick** (Remote `origin` =
+  `SamLovick/Prusa-Firmware-ESP32-Cam`, Branch `xiao-esp32s3-ov5640`, Stand 13.12.2026). Ab `.45` ist es die Arbeit
+  dieses Forks. Credits stehen im README (Abschnitt „Credit and license“) und im Kopf des CHANGELOG, dazu sein
+  Core-One-Gehäuse (Printables, CC BY-NC-SA, Remix von KeepTheBOX).
 - **`master` auf dem Fork ist führend** und enthält alles (v55, WebRTC, Sicherheitskorrekturen).
 - Der alte Branch `xiao-esp32s3-ov5640` ist gelöscht. `feature/webrtc` ist lokal und zeigt auf denselben Stand.
 - `experiment/webrtc-probe` und `experiment/h264-test` gibt es nur lokal (Vorarbeiten, nicht mehr nötig).
