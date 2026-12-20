@@ -2,8 +2,8 @@
 
 Firmware for ESP32 camera boards that sends photos of your 3D printer to [Prusa Connect](https://connect.prusa3d.com).
 This fork continues Sam Lovick's variant for the **Seeed Studio XIAO ESP32-S3 Sense** with an **OV5640** autofocus
-camera (see [Credit](#credit-and-license)) and adds **live video in Prusa Connect and the Prusa app**, and many other
-features.
+camera (see [Credit](#credit-and-license)). It brings his work up to date with the current Prusa release **1.1.4**
+and adds **live video in Prusa Connect and the Prusa app**, security fixes and many other features.
 
 Sam Lovick's variant was **featured on Hackaday:**
 [Camera Upgrades For 3D Printers](https://hackaday.com/2026/11/25/camera-upgrades-for-3d-printers/) (25 Nov 2026).
@@ -77,7 +77,8 @@ The full guide with screenshots: [Setup](doc/setup.md).
 - **Sam Lovick** started this variant: the XIAO ESP32-S3 Sense + OV5640 firmware up to version
   `1.1.2-xiao-ov5640.44` comes from his repository
   [SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam) (branch
-  `xiao-esp32s3-ov5640`), which this fork continues. His write-ups:
+  `xiao-esp32s3-ov5640`), which this fork continues. His variant was based on Prusa 1.1.2; this fork brought it up to
+  date with Prusa 1.1.3 (version `.47`) and 1.1.4 (version `.52`), in addition to its own changes. His write-ups:
   [the firmware](https://lovickconsulting.com/2026/11/09/prusa-connect-camera-core-one-esp32-s3-ov5640/) and
   [the Core One camera case](https://lovickconsulting.com/2026/12/13/core-one-camera-case-v2-parametric-openscad/).
 - **Camera case for the Prusa Core One:** Sam Lovick's parametric OpenSCAD case on
