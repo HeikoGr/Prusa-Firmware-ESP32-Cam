@@ -51,6 +51,9 @@ purple tint. Attach the module to the microSD card socket with double-sided tape
 
 <img src="cam_thermal.jpg" width=50% height=50%>
 
+For the XIAO ESP32-S3 Sense with OV5640 there is a [printable case for the Core One](../hardware/core-one-case/README.md)
+with a seat for the camera and room for heatsinks.
+
 <a name="man_focus"></a>
 ## Manual focus
 

@@ -67,6 +67,7 @@ The full guide with screenshots: [Setup](doc/setup.md).
 | [Video](doc/video.md) | MJPEG stream, live video over WebRTC (also over mobile data) |
 | [Web API and serial console](doc/api.md) | All HTTP commands, serial commands |
 | [Hardware tips](doc/hardware.md) | What each board has, microSD card, protective film and cooling, manual focus, DHT22/DHT11 sensor |
+| [Camera case for the Core One](hardware/core-one-case/README.md) | Parametric OpenSCAD case and magnet holder for the XIAO with OV5640, printing and fitting |
 | [Logs and troubleshooting](doc/troubleshooting.md) | Logs, crash dumps, common problems |
 | [Security](doc/security.md) | Login, blocked requests, what is protected and what is not |
 | [ESP-IDF build](idf/README.md) | The build with live video: setup, partitions, crash analysis |
@@ -86,8 +87,10 @@ The full guide with screenshots: [Setup](doc/setup.md).
   [Printables](https://www.printables.com/model/1907185-esp32-camera-mod-for-core-one-6x4-mm-magnets-and-d), a remix
   of KeepTheBOX's [ESP32 Camera Mod for CORE One](https://www.printables.com/model/1193119-esp32-camera-mod-for-core-one)
   (CC BY-NC-SA, like the original).
+  The changed version for this fork is in [hardware/core-one-case](hardware/core-one-case/README.md), also CC BY-NC-SA.
 - **Original firmware:** [prusa3d/Prusa-Firmware-ESP32-Cam](https://github.com/prusa3d/Prusa-Firmware-ESP32-Cam)
   (base version 1.1.4) by Miroslav Pivovarsky and the contributors of the Prusa repository.
 
-The firmware is licensed **GPL-3.0** (see [LICENSE](LICENSE)). This project is not affiliated with or endorsed by
+The firmware is licensed **GPL-3.0** (see [LICENSE](LICENSE)). The files in `hardware/core-one-case` are not: they are
+**CC BY-NC-SA 4.0**. This project is not affiliated with or endorsed by
 Prusa Research.
