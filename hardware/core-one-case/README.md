@@ -17,9 +17,9 @@ included.
 
 | Part | OpenSCAD | STL | Filament (PETG, about) |
 |---|---|---|---|
-| Test rig: do the boards and the camera click in? | [scad](cam_case_v2_testrig.scad) | [stl](stl/cam_case_v2_testrig.stl) | 4 g |
+| Test rig: do the boards and the camera click in? | [scad](cam_case_testrig.scad) | [stl](stl/cam_case_testrig.stl) | 4 g |
 | Fit ring: does the holder snap into the case? | [scad](cam_holder_fitring.scad) | [stl](stl/cam_holder_fitring.stl) | 5 g |
-| Case | [scad](cam_case_v2.scad) | [stl](stl/cam_case_v2.stl) | 14 g |
+| Case | [scad](cam_case.scad) | [stl](stl/cam_case.stl) | 14 g |
 | Holder | [scad](cam_holder.scad) | [stl](stl/cam_holder.stl) | 14 g |
 
 The STL files are exported from the OpenSCAD files with the default values. Each OpenSCAD file stands alone.
