@@ -3,8 +3,8 @@
 // ============================================================
 // Plug and flange only, hollow: a quick print to check
 // the snap fit in cam_case_v2 before printing the whole holder.
-// Stands alone. When the fit is right, copy the values of
-// sections 1 and 2 to cam_holder.scad (same names).
+// Stands alone. When the fit is right, copy your values to
+// cam_holder.scad (same names).
 //
 // Based on Sam Lovick's parametric case (Printables 1907185), a remix of
 // "ESP32 Camera Mod for CORE One" by KeepTheBOX (Printables 1193119).
@@ -14,28 +14,24 @@
 // Print: plug face down on the bed (as modelled), 0.2 mm layers, no support.
 // ============================================================
 
-// Every number you may want to change is a real size in millimetres that you
-// can check with calipers. Play = free space, per side unless noted.
+// Values in the section below are the only ones you normally change.
+// They are real sizes in millimetres. The rest is fixed design.
 
-/* [1 Case it fits, mm] */
-// Case: inside width just below the lip, flat to flat (same value in cam_case_v2.scad)
-RIM_IN_W    = 50.8;  // 0.1
-// Case: inside width at the lip, flat to flat (same value in cam_case_v2.scad)
-LIP_W       = 50.4;  // 0.1
-// Case: lip height (same value in cam_case_v2.scad)
-LIP_H       = 0.4;   // 0.1
-// Case: inside width 2.5 mm below the lip edge, flat to flat
-TIP_IN_W    = 49.37; // 0.01
-
-/* [2 Latch, mm] */
-// How far the latch bead hooks behind the lip, per side (more = holds stronger)
+/* [Latch, mm] */
+// How far the bead hooks behind the lip of the case, per side (more = holds stronger)
 LATCH_HOOK  = 0.20;  // 0.01
 // Length of the bead on each of the 6 sides, side length is about 29 (more = holds stronger)
 LATCH_LEN   = 24.0;  // 1
-// Play per side between plug and case
-PLUG_PLAY   = 0.15;  // 0.01
+// Case: inside width at the lip, flat to flat (same value in cam_case_v2.scad)
+LIP_W       = 50.4;  // 0.1
 
 /* [Hidden] */
+// the case it fits, same values as in cam_case_v2.scad
+RIM_IN_W    = 50.8;    // inside width just below the lip, flat to flat
+LIP_H       = 0.4;     // lip height
+TIP_IN_W    = 49.37;   // inside width 2.5 mm below the lip edge, flat to flat
+// flange and plug
+PLUG_PLAY   = 0.15;    // play per side between plug and case
 FLANGE_W    = 55.06;   // outside width, flat to flat, flush with the case rim
 FLANGE_H    = 4.0;     // top of the flange above the joint
 FLANGE_R    = 2.0;     // corner rounding
@@ -49,7 +45,6 @@ RING_IN_W   = 40.0;    // inside width of the ring, flat to flat
 SLOT_W      = 2.0;     // slot across the plug: width, steep gable roof (no support)
 SLOT_Y      = -10.55;  // its centre line; ends line up with the case rim notches
 SLOT_TOP    = 1.5;     // roof ridge height above the joint
-SLOT_SIDE   = 0.0;     // height where the vertical sides end and the roof starts
 
 // ---- calculated from the sizes above ----
 FLANGE_APO  = FLANGE_W / 2;                                    // centre to face
@@ -116,8 +111,8 @@ module above_joint() {
 module slot_cut() {
     translate([0, SLOT_Y, 0]) rotate([90, 0, 90])
         linear_extrude(2 * BIG, center = true)
-            polygon([[-SLOT_W / 2, -BIG], [SLOT_W / 2, -BIG], [SLOT_W / 2, SLOT_SIDE],
-                     [0, SLOT_TOP], [-SLOT_W / 2, SLOT_SIDE]]);
+            polygon([[-SLOT_W / 2, -BIG], [SLOT_W / 2, -BIG], [SLOT_W / 2, 0],
+                     [0, SLOT_TOP], [-SLOT_W / 2, 0]]);
 }
 
 // ============================================================

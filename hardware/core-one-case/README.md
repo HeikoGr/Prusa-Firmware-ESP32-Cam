@@ -1,35 +1,135 @@
 # Camera case for the Prusa Core One
 
-Parametric OpenSCAD case for the **Seeed XIAO ESP32-S3 Sense with OV5640**, plus the holder that sits in a corner of
-the printer with three magnets.
+Printable case for the **Seeed XIAO ESP32-S3 Sense with OV5640**, plus a holder that sits in a corner of the printer
+with three magnets. Case and holder snap together. All parts are parametric OpenSCAD files, ready-made STL files are
+included.
 
-| File | Part |
+<img src="images/assembled.png" width="45%"> <img src="images/boards-in-case.png" width="45%">
+
+**Contents:** [Files](#files) · [What you need](#what-you-need) · [Quick start](#quick-start) ·
+[Printing](#printing) · [Fitting it to your parts](#fitting-it-to-your-parts) · [Assembly](#assembly) ·
+[If something does not fit](#if-something-does-not-fit) · [How the joint works](#how-the-joint-works) ·
+[Changes to the original](#changes-to-the-original) · [Credit and licence](#credit-and-licence)
+
+## Files
+
+![The four printed parts](images/parts.png)
+
+| Part | OpenSCAD | STL | Filament (PETG, about) |
+|---|---|---|---|
+| Test rig: do the boards and the camera click in? | [scad](cam_case_v2_testrig.scad) | [stl](stl/cam_case_v2_testrig.stl) | 7 g |
+| Fit ring: does the holder snap into the case? | [scad](cam_holder_fitring.scad) | [stl](stl/cam_holder_fitring.stl) | 6 g |
+| Case | [scad](cam_case_v2.scad) | [stl](stl/cam_case_v2.stl) | 30 g with supports |
+| Holder | [scad](cam_holder.scad) | [stl](stl/cam_holder.stl) | 17 g |
+
+The STL files are exported from the OpenSCAD files with the default values. Each OpenSCAD file stands alone.
+
+## What you need
+
+- Seeed XIAO ESP32-S3 Sense (with its camera and SD card board) and an OV5640 camera
+- Wi-Fi antenna, microSD card and USB-C cable
+- 3 disc magnets, 6 x 4 mm
+- Recommended: a heatsink on the camera and one or two on the XIAO. The default values are for
+  - a camera that is 12 mm high including its heatsink,
+  - heatsinks on the XIAO that are about 10.4 mm wide and 9 mm high, glued on centred.
+
+## Quick start
+
+1. Measure your parts and compare them with the [default values](#fitting-it-to-your-parts).
+2. If they match, print the two test parts from the STL files. Otherwise change the values in the OpenSCAD files first.
+3. Click the boards and the camera into the test rig.
+4. Print the case, then try the fit ring in it.
+5. Print the holder, press in the magnets and assemble everything.
+
+## Printing
+
+| Setting | Value |
 |---|---|
-| `cam_case_v2_testrig.scad` | Test print: do the boards and the camera click in? |
-| `cam_holder_fitring.scad` | Test print: does the holder snap into the case? |
-| `cam_case_v2.scad` | The case |
-| `cam_holder.scad` | The magnet holder (three 6 x 4 mm disc magnets) |
+| Material | PETG (or ASA). Not PLA: it softens at about 55-60 °C, which an enclosed chamber can reach. |
+| Layer height | 0.2 mm |
+| Perimeters | 2 with a 0.6 mm nozzle, 3 or more with a 0.4 mm nozzle |
+| Orientation | As in the STL: case with the lens side down, holder with the plug down |
+| Supports, case and test rig | Yes, automatic |
+| Supports, holder and fit ring | No |
 
-Each file stands alone. Open it in OpenSCAD, render with F6 and export the STL with F7.
+- **Supports on the holder:** if the slicer still wants some, set the overhang threshold to 45° or switch supports off.
+- **Shrinkage:** there are no separate dimensions for PETG. Print case and holder in the same material, then both shrink
+  alike and the joint keeps its fit.
+- **Clean up:** remove strings and support remains in the slots of the pegs and at the lip of the case before you test
+  the fit.
 
 ## Fitting it to your parts
 
-All values in the numbered sections (also shown in the Customizer) are real sizes in millimetres. Measure your parts
-and enter what the calipers show. The most important ones:
+Only the values at the top of each file are meant to be changed. OpenSCAD shows them in the Customizer. They are real
+sizes in millimetres: enter what the calipers show. Everything under `[Hidden]` is fixed design.
 
-| Value | Measure |
+![What to measure](images/measure.png)
+
+**Case and test rig**
+
+| Value | Default | What it is |
+|---|---|---|
+| `CAMERA_W` | 8.6 | Width of the camera housing |
+| `CAMERA_H` | 12.0 | Height of the camera including its heatsink |
+| `PCB_GAP` | 3.0 | Gap between the boards: top of the lower one to underside of the XIAO, pressed together firmly |
+| `HEATSINK_W` | 10.4 | Width of the heatsink on the XIAO |
+| `CAMERA_GRIP` | 0.10 | How tightly the seat grips the camera, per side |
+| `UNDER_AIR` | 3.0 | Air between the camera heatsink and the lower board |
+| `LIP_W` | 50.4 | Inside width of the case at its lip (not in the test rig) |
+
+**Holder and fit ring**
+
+| Value | Default | What it is |
+|---|---|---|
+| `MAGNET_DIA`, `MAGNET_THK` | 6.0, 4.0 | Size of the magnets (holder only) |
+| `LATCH_HOOK` | 0.20 | How far the bead hooks behind the lip of the case, per side |
+| `LATCH_LEN` | 24 | Length of the bead on each of the six sides |
+| `LIP_W` | 50.4 | Same value as in the case |
+
+Things to watch:
+
+- **Height:** `CAMERA_H` + `UNDER_AIR` + `PCB_GAP` + height of the XIAO heatsink must stay below 28 mm. Otherwise the
+  heatsink touches the holder. With the default values it is 27 mm. Lower `UNDER_AIR` if you need room.
+- **Heatsink not centred:** double the larger distance from the middle of the board to the edge of the heatsink and use
+  that as `HEATSINK_W`. Up to about 13 mm there is still enough left of the back wall to hold the corners of the board.
+- **After a test print** copy your values into the full part. The names are the same.
+- **Export:** render with F6, then F7 for the STL. In the slicer, check the orientation given above.
+
+## Assembly
+
+<img src="images/exploded.png" width="70%">
+
+1. **Magnets:** press them into the three pockets of the holder. If one is loose, use a drop of glue. The hole behind
+   each pocket lets you push the magnet out again.
+2. **Camera:** remove the protective film. Press the camera into its seat with the lens in the hole.
+3. **Antenna:** plug it into the XIAO and turn the cable to the side, so that it runs through the gap between the side
+   peg and the back wall.
+4. **Boards:** plug both boards together firmly. Press them straight down from the open end, with the USB socket towards
+   the large opening, until both boards click in. The two back corners of the XIAO are held next to the heatsink.
+5. **Antenna cable:** lead it out through the notch in the rim of the case.
+6. **Holder:** turn it so that its slot lines up with the notches in the rim, then press it on until it clicks.
+
+<img src="images/back-wall.png" width="45%">
+
+*The back wall has a window for a heatsink that is glued flush to the back edge of the XIAO.*
+
+## If something does not fit
+
+| Problem | Change |
 |---|---|
-| `PCB_GAP` | Gap between the two boards, top of the lower one to underside of the XIAO |
-| `CAMERA_W`, `CAMERA_H` | Width of the camera housing, height of the camera with its heatsink |
-| `HEATSINK_W`, `HEATSINK_X` | Width of the heatsink on the XIAO, and how far it sits off centre |
+| The XIAO does not click in, the lower board does | Measure `PCB_GAP` again, it is probably too small |
+| The boards click in but rattle | `PCB_GAP` is probably too large |
+| The camera is loose | `CAMERA_GRIP` to 0.20 |
+| The camera does not go in | `CAMERA_GRIP` to 0.03, and check `CAMERA_W` |
+| The heatsink touches the back wall | `HEATSINK_W` larger |
+| The heatsink touches the holder | `UNDER_AIR` smaller |
+| Case and holder come apart too easily | `LATCH_HOOK` to 0.25. More does not help, see below. |
+| Case and holder are too hard to join | `LATCH_LEN` to 18 first, then `LATCH_HOOK` to 0.15 |
 
-- **Raising `PCB_GAP`** lifts the heatsink towards the holder. From about 3.5 mm on, lower `UNDER_AIR` to 2.0.
-- **`RIM_IN_W`, `LIP_W` and `LIP_H`** must be the same in the case, the holder and the fit ring.
-- **Values from a test print** must be copied to the full part. The names are the same.
-- **Latch between case and holder:** `LATCH_HOOK` and `LATCH_LEN`, larger holds stronger. For a much stronger latch use
-  `LIP_W = 50.0` in all files that have it, and `LATCH_HOOK = 0.30`.
+For a much stronger latch, make the lip itself larger: `LIP_W = 50.0` in the case, the holder and the fit ring, and
+`LATCH_HOOK = 0.30`. Then both parts have to be printed again. This variant has only been checked in the computer model.
 
-## How the case and the holder fit together
+## How the joint works
 
 ![Cross-section of the joint before and after the change](images/joint-before-after.png)
 
@@ -37,28 +137,23 @@ and enter what the calipers show. The most important ones:
 narrower behind it, to about 49.4 mm at the end of the plug. The two parts overlapped by up to 1.4 mm (red), so more
 clearance in the slicer could not fix it.
 
-**Now:** the plug has a groove for the lip and follows the wall of the case with 0.15 mm play per side (`PLUG_PLAY`).
+**Now:** the plug has a groove for the lip and follows the wall of the case with 0.15 mm play per side. The joint is
+sloped by 55°, so the holder prints without supports.
 
-![Cross-section of the latch](images/latch.png)
+<img src="images/latch.png" width="48%"> <img src="images/holder-latch.png" width="48%">
 
-The bead of the holder hooks behind the lip of the case by `LATCH_HOOK` and presses lightly against the wall. The
-drawings show the default values. If a changed part does not fit, compare a cross-section like this first.
-
-## Printing
-
-- Print the two test parts first.
-- **Material:** PETG or ASA. PLA softens at about 55-60 °C, which an enclosed chamber can reach.
-- **Orientation:** as modelled.
-- **Supports:** the case needs them. The holder does not. If the slicer still adds some to the holder, set the
-  overhang threshold to 45° or switch supports off.
+The bead on the holder hooks behind the lip of the case by `LATCH_HOOK` and presses lightly against the wall. That is
+also the limit: with a larger `LATCH_HOOK` the bead mostly presses harder against the wall and hardly reaches further
+behind the lip.
 
 ## Changes to the original
 
 - Holder rebuilt as a parametric model instead of a mesh, with a groove and a latch for the lip of the case
 - Sloped joint between case and holder, so the holder prints without supports
 - Window in the back wall for a heatsink glued to the back edge of the XIAO
+- No snap bump on the back wall between the boards, it would hit the board-to-board connector
 - Small beads that grip the camera in its seat
-- All adjustable values in real millimetres
+- Few adjustable values, all in real millimetres
 
 ## Credit and licence
 
@@ -67,5 +162,5 @@ Based on Sam Lovick's
 ([write-up](https://lovickconsulting.com/2026/12/13/core-one-camera-case-v2-parametric-openscad/)), a remix of
 [ESP32 Camera Mod for CORE One](https://www.printables.com/model/1193119-esp32-camera-mod-for-core-one) by KeepTheBOX.
 
-Licence: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), as the originals. This differs from the
-firmware, which is GPL-3.0.
+Licence: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), as the originals, for all files in this
+folder. This differs from the firmware, which is GPL-3.0.

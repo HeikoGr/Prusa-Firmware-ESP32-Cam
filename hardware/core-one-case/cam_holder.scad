@@ -15,42 +15,30 @@
 // This is also the print orientation: plug face down on the bed, no support.
 // ============================================================
 
-// Every number you may want to change is a real size in millimetres that you
-// can check with calipers. Play = free space, per side unless noted.
+// Values in the two sections below are the only ones you normally change.
+// They are real sizes in millimetres. The rest is fixed design.
 
-/* [1 Magnets, mm] */
-// Magnet: diameter
+/* [Magnets, mm] */
+// Diameter
 MAGNET_DIA  = 6.0;   // 0.1
-// Magnet: thickness
+// Thickness
 MAGNET_THK  = 4.0;   // 0.1
-// Magnet: play per side in its pocket
-MAGNET_PLAY = 0.05;  // 0.01
-// Magnet: how far it sits below the surface
-MAGNET_SINK = 0.30;  // 0.05
 
-/* [2 Case it fits, mm] */
-// Case: inside width just below the lip, flat to flat (same value in cam_case_v2.scad)
-RIM_IN_W    = 50.8;  // 0.1
-// Case: inside width at the lip, flat to flat (same value in cam_case_v2.scad)
-LIP_W       = 50.4;  // 0.1
-// Case: lip height (same value in cam_case_v2.scad)
-LIP_H       = 0.4;   // 0.1
-// Case: inside width 2.5 mm below the lip edge, flat to flat
-TIP_IN_W    = 49.37; // 0.01
-
-/* [3 Latch, mm] */
-// How far the latch bead hooks behind the lip, per side (more = holds stronger)
+/* [Latch, mm] */
+// How far the bead hooks behind the lip of the case, per side (more = holds stronger)
 LATCH_HOOK  = 0.20;  // 0.01
 // Length of the bead on each of the 6 sides, side length is about 29 (more = holds stronger)
 LATCH_LEN   = 24.0;  // 1
-// Play per side between plug and case
-PLUG_PLAY   = 0.15;  // 0.01
+// Case: inside width at the lip, flat to flat (same value in cam_case_v2.scad)
+LIP_W       = 50.4;  // 0.1
 
 /* [Hidden] */
-RELIEF_DIA  = 3.0;     // push-out hole behind each magnet
-MAGNET_TILT = 35.0;    // magnet axis, degrees from Z
-MAGNET_R    = 20.2801; // centre of the magnet face: distance from the Z axis ...
-MAGNET_Z    = 17.924;  // ... and height (both given by the printer's corner)
+// the case it fits, same values as in cam_case_v2.scad
+RIM_IN_W    = 50.8;    // inside width just below the lip, flat to flat
+LIP_H       = 0.4;     // lip height
+TIP_IN_W    = 49.37;   // inside width 2.5 mm below the lip edge, flat to flat
+// flange and plug
+PLUG_PLAY   = 0.15;    // play per side between plug and case
 FLANGE_W    = 55.06;   // outside width, flat to flat, flush with the case rim
 FLANGE_H    = 4.0;     // top of the flange above the joint
 FLANGE_R    = 2.0;     // corner rounding
@@ -60,15 +48,23 @@ GROOVE_H    = 0.5;     // bead starts this far below the flange
 JOINT_PLAY  = 0.1;     // gap between the sloped flange underside and the case rim
 JOINT_ANG   = 55;      // slope of the flange underside, degrees from horizontal
                        //   (prints without support; RIM_ANG in the case must match)
+// magnets
+MAGNET_PLAY = 0.05;    // play per side in the pocket
+MAGNET_SINK = 0.30;    // how far the magnet sits below the surface
+RELIEF_DIA  = 3.0;     // push-out hole behind each magnet
+MAGNET_TILT = 35.0;    // magnet axis, degrees from Z
+MAGNET_R    = 20.2801; // centre of the magnet face: distance from the Z axis ...
+MAGNET_Z    = 17.924;  // ... and height (both given by the printer's corner)
+// arms
 ARM_Z       = 2.0;     // height at which the wall distances below are measured
 SIDE_LEAN   = 13.392;  // side walls of the arms lean in, degrees from vertical
 INNER_X     = 6.0;     // inner wall of the arms: distance from the axis at height ARM_Z
 INNER_LEAN  = atan(1/3);
 ARM_R       = 2.0;     // fillet to the flange, and rounding of the top edges
+// slot
 SLOT_W      = 2.0;     // slot across the plug: width, steep gable roof (no support)
 SLOT_Y      = -10.55;  // its centre line; ends line up with the case rim notches
 SLOT_TOP    = 1.5;     // roof ridge height above the joint
-SLOT_SIDE   = 0.0;     // height where the vertical sides end and the roof starts
 
 // ---- calculated from the sizes above ----
 FLANGE_APO  = FLANGE_W / 2;                                    // centre to face
@@ -201,8 +197,8 @@ module above_joint() {
 module slot_cut() {
     translate([0, SLOT_Y, 0]) rotate([90, 0, 90])
         linear_extrude(2 * BIG, center = true)
-            polygon([[-SLOT_W / 2, -BIG], [SLOT_W / 2, -BIG], [SLOT_W / 2, SLOT_SIDE],
-                     [0, SLOT_TOP], [-SLOT_W / 2, SLOT_SIDE]]);
+            polygon([[-SLOT_W / 2, -BIG], [SLOT_W / 2, -BIG], [SLOT_W / 2, 0],
+                     [0, SLOT_TOP], [-SLOT_W / 2, 0]]);
 }
 
 // ============================================================
