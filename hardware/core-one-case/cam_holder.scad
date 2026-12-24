@@ -1,5 +1,5 @@
 // ============================================================
-// Magnet corner holder for cam_case_v2 (Prusa CORE One)
+// Magnet corner holder for cam_case (Prusa CORE One)
 // ============================================================
 // Fully parametric rebuild: no mesh, no other file needed.
 // Dimensions were measured from the original design.
@@ -29,11 +29,11 @@ MAGNET_THK  = 4.0;   // 0.1
 LATCH_HOOK  = 0.20;  // 0.01
 // Length of the bead on each of the 6 sides, side length is about 29 (more = holds stronger)
 LATCH_LEN   = 24.0;  // 1
-// Case: inside width at the lip, flat to flat (same value in cam_case_v2.scad)
+// Case: inside width at the lip, flat to flat (same value in cam_case.scad)
 LIP_W       = 50.4;  // 0.1
 
 /* [Hidden] */
-// the case it fits, same values as in cam_case_v2.scad
+// the case it fits, same values as in cam_case.scad
 RIM_IN_W    = 50.8;    // inside width just below the lip, flat to flat
 LIP_H       = 0.4;     // lip height
 TIP_IN_W    = 49.37;   // inside width 2.5 mm below the lip edge, flat to flat
