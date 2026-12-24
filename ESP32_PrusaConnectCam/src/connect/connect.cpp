@@ -164,24 +164,33 @@ bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i
           SendWithExif = false;
         }
 
+        /* A slow upload continues as long as the data move: every sent fragment resets the watchdog. It ends with an error, when
+           one write has no progress for HOST_SOCKET_TIMEOUT or the photo takes longer than PHOTO_SEND_TIMEOUT */
+        const char *SendError = NULL;
+
         /* sending photo. <= also sends the last fragment, when the photo size is a multiple of PHOTO_FRAGMENT_SIZE */
         for (size_t i = 0; i < fbLen; i += PHOTO_FRAGMENT_SIZE) {
-          /* slow connection: the upload ends with error before the task watchdog restarts the MCU */
           if ((millis() - SendStartTime) > PHOTO_SEND_TIMEOUT) {
-            BackendReceivedStatus = F("PHOTO SENDING TIMEOUT!");
-            log->AddEvent(LogLevel_Error, "ERROR SEND DATA TO SERVER! TIMEOUT! Sent: " + String(sendet_data) + "/" + String(i_data_length) + " bytes");
-            client.stop();
-            return false;
+            SendError = "PHOTO SENDING TIMEOUT!";
+            break;
           }
 
-          if ((i + PHOTO_FRAGMENT_SIZE) <= fbLen) {
-            sendet_data += client.write(fbBuf, PHOTO_FRAGMENT_SIZE);
-            fbBuf += PHOTO_FRAGMENT_SIZE;
-
-          } else if ((fbLen % PHOTO_FRAGMENT_SIZE) > 0) {
-            size_t remainder = fbLen % PHOTO_FRAGMENT_SIZE;
-            sendet_data += client.write(fbBuf, remainder);
+          const size_t fragment = ((i + PHOTO_FRAGMENT_SIZE) <= fbLen) ? PHOTO_FRAGMENT_SIZE : (fbLen - i);
+          const size_t written = client.write(fbBuf, fragment);
+          sendet_data += written;
+          if (written != fragment) {
+            SendError = "PHOTO SENDING STALLED!";
+            break;
           }
+          fbBuf += fragment;
+          esp_task_wdt_reset();
+        }
+
+        if (NULL != SendError) {
+          BackendReceivedStatus = SendError;
+          log->AddEvent(LogLevel_Error, BackendReceivedStatus + " Sent: " + String(sendet_data) + "/" + String(i_data_length) + " bytes in " + String(millis() - SendStartTime) + " ms");
+          client.stop();
+          return false;
         }
         client.println("\r\n");
 
@@ -237,6 +246,9 @@ bool PrusaConnect::SendDataToBackend(String *i_data, int i_data_length, String i
 
           if (response.startsWith("HTTP/1.1")) {
             int httpCode = response.substring(9, 12).toInt();
+            if ((millis() - ResponseStartTime) > HOST_RESPONSE_SLOW) {
+              log->AddEvent(LogLevel_Warning, "Slow response from server: " + String(millis() - ResponseStartTime) + " ms, code " + String(httpCode));
+            }
             BackendReceivedStatus = i_type;
             BackendReceivedStatus += ": ";
             BackendReceivedStatus += ProcessHttpResponseCode(httpCode);

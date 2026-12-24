@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.56"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.57"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -40,6 +40,8 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define CONSOLE_VERBOSE_DEBUG       false                   ///< enable/disable verbose debug log level for console
 #define CERT_DIAGNOSTIC             false                   ///< enable/disable one-time diagnostic of the TLS certificate chain
 #define DEVICE_HOSTNAME             "Prusa-ESP32cam"        ///< device hostname
+#define CAMERA_JPEG_BUFFER_MAX      983040                  ///< JPEG buffer of the camera driver: 0.5 B per pixel, at most this size [B]. The default of the driver is 0.2 B per pixel, bigger photos are lost
+#define CAMERA_JPEG_BUFFER_MIN_PSRAM (3 * 1024 * 1024)      ///< the bigger JPEG buffer is used only with a free PSRAM block above this size [B]
 #define CAMERA_MAX_FAIL_CAPTURE     5                       ///< maximum count for failed capture
 #define CAMERA_INIT_ATTEMPTS        3                       ///< maximum count of the camera init with the same frame size, when the sensor does not acknowledge the register write (probe, frame size)
 #define CAMERA_INIT_RETRY_DELAY     100                     ///< delay before the next camera init with the same frame size [ms]
@@ -51,10 +53,11 @@ extern char SwBuild[SW_BUILD_MAX_LEN];                      ///< build string, v
 #define HOST_URL_INFO_PATH          "/c/info"               ///< path for sending info to prusa connect
 #define REFRESH_INTERVAL_MIN        1                       ///< minimum refresh interval for sending photo to prusa connect [s]
 #define REFRESH_INTERVAL_MAX        600                     ///< maximum refresh interval for sending photo to prusa connect [s]
-#define HOST_RESPONSE_TIMEOUT       10000                   ///< timeout for response from prusa connect [ms]
+#define HOST_RESPONSE_TIMEOUT       20000                   ///< timeout for response from prusa connect [ms]. Must be shorter than WDG_TIMEOUT
+#define HOST_RESPONSE_SLOW          5000                    ///< a response slower than this is written to the log [ms]
 #define TLS_HANDSHAKE_TIMEOUT       20                      ///< TLS handshake timeout [s]. Default in the core is 120 s, longer than WDG_TIMEOUT. Photo capture + handshake must be shorter than WDG_TIMEOUT
 #define HOST_SOCKET_TIMEOUT         5000                    ///< TCP connect and max wait for the progress of one write to prusa connect and to OTA server (check of the new version) [ms]. Default in the core is 30000, client.setTimeout() does not change it
-#define PHOTO_SEND_TIMEOUT          20000                   ///< max time for sending the photo data to prusa connect [ms]. Sending + one write (HOST_SOCKET_TIMEOUT) must be shorter than WDG_TIMEOUT
+#define PHOTO_SEND_TIMEOUT          60000                   ///< max time for sending the photo data to prusa connect [ms]. Can be longer than WDG_TIMEOUT, every sent fragment resets the watchdog. A write without progress ends after HOST_SOCKET_TIMEOUT
 
 /* -------------- DIGITAL ZOOM CFG --------------*/
 /* Digital zoom is a software centre-crop of the captured frame (the sensor

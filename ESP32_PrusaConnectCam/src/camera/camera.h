@@ -112,6 +112,7 @@ private:
 
   void InitCameraModule();
   void InitAutofocus();
+  size_t GetJpegBufferSize();
   void DetectFrameSizeSupported();
   void LimitFrameSizeToSensor();
   bool HasOv5640StyleRegisters();

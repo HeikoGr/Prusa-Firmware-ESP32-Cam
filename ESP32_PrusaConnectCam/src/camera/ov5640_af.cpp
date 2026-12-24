@@ -364,8 +364,10 @@ static bool ov5640_af_start(bool continuous, uint32_t timeout_ms) {
     return false;
   }
   ov5640_write_reg(OV5640_CMD_ACK, 0x01);
-  ov5640_write_reg(OV5640_CMD_MAIN, continuous ? OV5640_AF_CONTINUOUS : OV5640_AF_TRIG_SINGLE);
-  return ov5640_wait_ack_clear(timeout_ms);
+  /* the sensor clears ACK only after the focusing, it can take longer than timeout_ms. It is not an error, the result is in the AF status */
+  const bool sent = ov5640_write_reg(OV5640_CMD_MAIN, continuous ? OV5640_AF_CONTINUOUS : OV5640_AF_TRIG_SINGLE);
+  ov5640_wait_ack_clear(timeout_ms);
+  return sent;
 }
 
 /* Send a single AF command using the ACK handshake (for pause / release). */

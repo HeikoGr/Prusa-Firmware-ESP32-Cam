@@ -119,6 +119,23 @@ void Camera::InitAutofocus() {
 }
 
 /**
+   @brief Size of the JPEG frame buffer of the driver for TFrameSize. The default of the driver is width * height / 5, a photo with
+          many details is bigger and it is lost (cam_hal: FB-OVF). MEGA_CCM has its own size, see InitCameraModule()
+   @param none
+   @return size_t - size [B], 0 = default of the driver
+*/
+size_t Camera::GetJpegBufferSize() {
+#if (true == ENABLE_PSRAM)
+  const size_t pixels = (size_t)resolution[TFrameSize].width * resolution[TFrameSize].height;
+  const size_t size = min(pixels / 2, (size_t)CAMERA_JPEG_BUFFER_MAX);
+  if ((size > (pixels / 5)) && (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) > CAMERA_JPEG_BUFFER_MIN_PSRAM)) {
+    return size;
+  }
+#endif
+  return 0;
+}
+
+/**
    @brief Init the camera module
    @param none
    @return none
@@ -191,6 +208,9 @@ void Camera::InitCameraModule() {
      JPEG buffer 1 B per pixel, the JPEG from the sensor has up to ~0.7 B per pixel. The M5Stack demo uses buffer 2592 * 1944 for 5MP */
   if (true == MegaCcmSensor) {
     CameraConfig.jpeg_buffer_size = resolution[TFrameSize].width * resolution[TFrameSize].height;
+  } else {
+    CameraConfig.jpeg_buffer_size = GetJpegBufferSize();
+    log->AddEvent(LogLevel_Verbose, F("Camera JPEG buffer (0 = default): "), String(CameraConfig.jpeg_buffer_size));
   }
 
   /* Camera init */
@@ -212,6 +232,9 @@ void Camera::InitCameraModule() {
     TFrameSize = TransformFrameSizeDataType(FrameSize);
     config->SaveFrameSize(FrameSize);
     CameraConfig.frame_size = TFrameSize;
+    if (false == MegaCcmSensor) {
+      CameraConfig.jpeg_buffer_size = GetJpegBufferSize();
+    }
     err = esp_camera_init(&CameraConfig);
   }
 

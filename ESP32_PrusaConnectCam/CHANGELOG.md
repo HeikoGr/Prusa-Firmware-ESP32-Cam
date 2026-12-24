@@ -10,7 +10,8 @@ Custom variant of the **Prusa ESP32 PrusaConnect Camera** firmware.
 - Target hardware: **Seeed XIAO ESP32-S3 Sense** with an **OV5640** camera module.
 - **Origin:** the variant up to `1.1.2-xiao-ov5640.44` is the work of **Sam Lovick**
   ([SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam), branch
-  `xiao-esp32s3-ov5640`). This fork continues it from `.45` on.
+  `xiao-esp32s3-ov5640`). This fork continues it from `.45` on. Later changes of that branch are taken over one by one,
+  the entries below name them.
 
 The variant string is shown at boot on the serial console and on the web
 interface (System section, "Variant" row).
@@ -19,6 +20,24 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 `N` is the local revision.
 
 ---
+
+## 1.1.4-xiao-ov5640.57 — 2026-12-24
+
+Based on changes by **Sam Lovick** (`1.1.2-xiao-ov5640.46`, `.47` and `.50` of
+[SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam)), adapted to this fork.
+
+### Fixed
+- **Photos with many details were lost:** the camera driver reserves width x height / 5 bytes for a photo (384,000 bytes at
+  1600x1200) and drops bigger ones. The buffer now has 0.5 bytes per pixel, at most 983,040 bytes (`CAMERA_JPEG_BUFFER_MAX`),
+  when there is enough free PSRAM.
+- **Slow uploads** to Prusa Connect were cancelled after 20 s. An upload now continues for up to 60 s as long as the data move
+  (`PHOTO_SEND_TIMEOUT`); it ends when one write has no progress for 5 s (`HOST_SOCKET_TIMEOUT`). The status is
+  "PHOTO SENDING TIMEOUT!" or "PHOTO SENDING STALLED!".
+- **"Autofocus command failed" although it worked:** the sensor confirms the command only after the focusing, which can take
+  longer than the 500 ms the firmware waits.
+
+### Changed
+- The camera waits up to 20 s (was 10 s) for the response of Prusa Connect; a response slower than 5 s is written to the log.
 
 ## 1.1.4-xiao-ov5640.56 — 2026-12-23
 
