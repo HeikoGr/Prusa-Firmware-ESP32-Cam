@@ -12,6 +12,7 @@
 
 #include "../logging/log.h"
 #include <esp_heap_caps.h>
+#include <errno.h>
 
 AviRecorder TimelapseAvi;
 
@@ -53,6 +54,8 @@ AviRecorder::AviRecorder() {
   frameSizesCap = 0;
   indexOk = false;
   maxFrameLen = 0;
+  lastError = AviError_None;
+  lastErrno = 0;
   mutex = xSemaphoreCreateMutex();
 }
 
@@ -153,9 +156,39 @@ bool AviRecorder::WriteIndex() {
 }
 
 /**
-   @brief Build and write the 224-byte MJPEG-AVI header (counts/sizes = 0).
+   @brief Remember why the recording failed and write it to the log.
+   @param i_error - error
+   @param i_errno - errno of the failed operation, 0 = unknown
 */
-void AviRecorder::WriteHeader() {
+void AviRecorder::SetError(AviError_enum i_error, int i_errno) {
+  lastErrno = i_errno;
+  lastError = i_error;
+  SystemLog.AddEvent(LogLevel_Error, "[AVI] " + GetErrorText() + " File: " + path + ", frames: " + String(frameCount) + ", errno: " + String(i_errno));
+}
+
+/**
+   @brief Error of the last recording as a text for the user (web page, log).
+   @return empty string if there is no error
+*/
+String AviRecorder::GetErrorText() {
+  const AviError_enum error = lastError;
+  if (AviError_None == error) {
+    return "";
+  }
+  if (ENOSPC == lastErrno) {
+    return F("Recording failed: the SD card has no free space.");
+  }
+  if (AviError_Create == error) {
+    return F("Recording failed: cannot create the video file on the SD card. Check, format or replace the card.");
+  }
+  return F("Recording failed: cannot write to the SD card. Check, format or replace the card.");
+}
+
+/**
+   @brief Build and write the 224-byte MJPEG-AVI header (counts/sizes = 0).
+   @return true if the header is on the card
+*/
+bool AviRecorder::WriteHeader() {
   uint8_t h[AVI_HEADER_SIZE];
   memset(h, 0, sizeof(h));
 
@@ -204,8 +237,15 @@ void AviRecorder::WriteHeader() {
   put_u32(h + 216, 4);                   /* movi LIST size (patched) */
   put_4cc(h + 220, "movi");
 
+  /* write() only fills the buffer and flush() returns no status: the size of the file on the card shows the result */
+  errno = 0;
   file.seek(0);
-  file.write(h, sizeof(h));
+  size_t written = file.write(h, sizeof(h));
+  file.flush();
+  int err = errno;
+  bool ok = (written == sizeof(h)) && (file.size() >= sizeof(h));
+  errno = err;  /* for the caller, size() can change it */
+  return ok;
 }
 
 /**
@@ -227,14 +267,18 @@ bool AviRecorder::Begin(String i_path, uint16_t i_w, uint16_t i_h, uint16_t i_fp
   xSemaphoreTake(mutex, portMAX_DELAY);
   bool ret = false;
 
+  errno = 0;
   if (true == recording) {
     SystemLog.AddEvent(LogLevel_Warning, F("[AVI] Already recording"));
   } else {
     file = SD_MMC.open(i_path.c_str(), "w+");  /* read too: ReadFrame() during the recording */
+    int err = errno;
+    path = i_path;
     if (!file) {
-      SystemLog.AddEvent(LogLevel_Error, F("[AVI] Failed to create file: "), i_path);
+      frameCount = 0;
+      FreeIndex();  /* the frames of the previous recording belong to another path */
+      SetError(AviError_Create, err);
     } else {
-      path = i_path;
       width = i_w;
       height = i_h;
       fps = (i_fps > 0) ? i_fps : 10;
@@ -243,11 +287,19 @@ bool AviRecorder::Begin(String i_path, uint16_t i_w, uint16_t i_h, uint16_t i_fp
       maxFrameLen = 0;
       FreeIndex();
       indexOk = true;
-      WriteHeader();
-      file.flush();
-      recording = true;
-      ret = true;
-      SystemLog.AddEvent(LogLevel_Info, F("[AVI] Recording started: "), i_path);
+      if (true == WriteHeader()) {
+        lastError = AviError_None;
+        lastErrno = 0;
+        recording = true;
+        ret = true;
+        SystemLog.AddEvent(LogLevel_Info, F("[AVI] Recording started: "), i_path);
+      } else {
+        err = errno;
+        file.close();
+        SD_MMC.remove(i_path.c_str());  /* no empty file in the list */
+        FreeIndex();
+        SetError(AviError_Write, err);
+      }
     }
   }
 
@@ -271,6 +323,7 @@ bool AviRecorder::AddFrame(const uint8_t *i_jpeg, size_t i_len) {
     put_4cc(chunkHdr, "00dc");
     put_u32(chunkHdr + 4, (uint32_t)i_len);
 
+    errno = 0;
     file.seek(AVI_HEADER_SIZE + moviBytes);
     size_t w1 = file.write(chunkHdr, 8);
     size_t w2 = file.write(i_jpeg, i_len);
@@ -282,7 +335,17 @@ bool AviRecorder::AddFrame(const uint8_t *i_jpeg, size_t i_len) {
       file.write(&z, 1);
     }
 
-    if ((w1 == 8) && (w2 == i_len)) {
+    bool written = (w1 == 8) && (w2 == i_len);
+    int err = errno;
+    if (true == written) {
+      /* the data can be still in the buffer, see WriteHeader() */
+      errno = 0;
+      file.flush();
+      err = errno;
+      written = (file.size() >= (AVI_HEADER_SIZE + moviBytes + 8 + i_len + pad));
+    }
+
+    if (true == written) {
       RememberFrame((uint32_t)i_len);  /* before frameCount++: stores at [frameCount] */
       if (i_len > maxFrameLen) {
         maxFrameLen = (uint32_t)i_len;
@@ -292,10 +355,10 @@ bool AviRecorder::AddFrame(const uint8_t *i_jpeg, size_t i_len) {
       PatchHeader();
       ret = true;
     } else {
-      SystemLog.AddEvent(LogLevel_Error, F("[AVI] Frame write failed - stopping recording"));
       file.close();
       recording = false;
       FreeIndex();
+      SetError(AviError_Write, err);
     }
   }
 

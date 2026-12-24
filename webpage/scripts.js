@@ -691,12 +691,64 @@ function showPrinter(data) {
 	}
 }
 
+/* [s] as "2 h 05 min" */
+function duration(seconds) {
+	const min = Math.round(seconds / 60);
+	return (min < 60) ? min + ' min' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
+}
+
+/* values of the printer under the photo */
+function showPrint(status) {
+	const pl = status.pl;
+	const job = pl && pl.job;
+	byId('print').hidden = !pl;
+	byId('print_job').hidden = !job;
+	if (!pl) {
+		return;
+	}
+	byId('print_values').textContent = [
+		status.printer,
+		'nozzle ' + Math.round(pl.nozzle) + '/' + Math.round(pl.nozzle_target) + ' °C',
+		'bed ' + Math.round(pl.bed) + '/' + Math.round(pl.bed_target) + ' °C',
+		'Z ' + pl.z + ' mm',
+		'speed ' + pl.speed + ' %',
+		'flow ' + pl.flow + ' %',
+		'fans ' + pl.fan_print + ' / ' + pl.fan_hotend + ' rpm'
+	].join(' · ');
+	if (!job) {
+		return;
+	}
+	const thumb = byId('print_thumb');
+	const src = 'pl_thumb?id=' + job.id;
+	thumb.hidden = !job.thumb;
+	if (job.thumb && thumb.getAttribute('src') != src) {
+		thumb.src = src;
+	}
+	byId('print_name').textContent = job.name || 'Print ' + job.id;
+	byId('print_bar').value = job.progress;
+	const times = [Math.round(job.progress) + ' %'];
+	if (job.remaining >= 0 && status.printer != 'FINISHED' && status.printer != 'STOPPED') {
+		times.push(duration(job.remaining) + ' left');
+		if (status.printer == 'PRINTING') {
+			times.push('done at ' + new Date(Date.now() + job.remaining * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+		}
+	}
+	if (job.printing >= 0) {
+		times.push(duration(job.printing) + ' printed');
+	}
+	if (job.change_in >= 0) {
+		times.push('filament change in ' + duration(job.change_in));
+	}
+	byId('print_time').textContent = times.join(' · ');
+}
+
 /* state from /status on the tabs Focus & zoom and Timelapse */
 function showStatus() {
 	const status = cameraStatus;
 	if (!status) {
 		return;
 	}
+	showPrint(status);
 	if (player.open && (!status.tl_play || status.tl_name != player.name)) {
 		closePlayer();   /* a new recording has started */
 	}
@@ -709,6 +761,8 @@ function showStatus() {
 	}
 	if (byId('tl_status')) {
 		byId('tl_status').textContent = !status.sd ? 'no SD card' : status.tl_rec ? 'recording, ' + status.tl_frames + ' frames' : 'not recording';
+		byId('tl_err').textContent = status.tl_err || '';
+		byId('tl_err').hidden = !status.tl_err;
 		byId('tl_btn').textContent = status.tl_rec ? 'Stop recording' : 'Start recording';
 		byId('tl_btn').dataset.url = status.tl_rec ? 'tl_video?stop' : 'tl_video?start';
 		byId('tl_btn').disabled = !status.sd;

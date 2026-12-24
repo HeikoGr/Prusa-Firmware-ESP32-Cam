@@ -3,13 +3,13 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-	<link rel="stylesheet" type="text/css" href="styles.css?v=2.5.2">
+	<link rel="stylesheet" type="text/css" href="styles.css?v=2.5.3">
 	<script>
 		/* set the theme before the first paint: the choice saved in this browser, otherwise the setting of the system */
 		try { var theme = localStorage.theme; } catch (error) {}
 		document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 	</script>
-	<script src="scripts.js?v=2.5.2" defer></script>
+	<script src="scripts.js?v=2.5.3" defer></script>
 </head>
 <body>
 	<nav>
@@ -38,18 +38,27 @@
 				<button class="btn" data-act="open" data-url="saved-photo.jpg">Download snapshot</button>
 				<button class="btn" id="stream_btn" data-act="stream">Start stream</button>
 			</div>
+			<div id="print" hidden>
+				<div id="print_job" hidden>
+					<img id="print_thumb" alt="Preview of the print" hidden>
+					<p class="p1"><b id="print_name"></b></p>
+					<progress id="print_bar" max="100" value="0" aria-label="Progress of the print"></progress>
+					<p class="p1" id="print_time"></p>
+				</div>
+				<p class="p1" id="print_values"></p>
+			</div>
 		</aside>
 		<div class="main">
 		<div id="cfg">
 			<div id="cfg_bar">
 				<div id="links">
-					<li><a href="page_config.html?v=2.5.2">Camera</a></li>
-					<li><a href="page_control.html?v=2.5.2" data-tab="control">Focus &amp; zoom</a></li>
-					<li><a href="page_timelapse.html?v=2.5.2" data-tab="timelapse">Timelapse</a></li>
-					<li><a href="page_wifi.html?v=2.5.2">Wi-Fi</a></li>
-					<li><a href="page_auth.html?v=2.5.2">Authentication</a></li>
-					<li><a href="page_system.html?v=2.5.2">System</a></li>
-					<li><a href="page_temperature.html?v=2.5.2">Temperature</a></li>
+					<li><a href="page_config.html?v=2.5.3">Camera</a></li>
+					<li><a href="page_control.html?v=2.5.3" data-tab="control">Focus &amp; zoom</a></li>
+					<li><a href="page_timelapse.html?v=2.5.3" data-tab="timelapse">Timelapse</a></li>
+					<li><a href="page_wifi.html?v=2.5.3">Wi-Fi</a></li>
+					<li><a href="page_auth.html?v=2.5.3">Authentication</a></li>
+					<li><a href="page_system.html?v=2.5.3">System</a></li>
+					<li><a href="page_temperature.html?v=2.5.3">Temperature</a></li>
 				</div>
 				<ul class="actions">
 					<li><a title="Switch light / dark theme" href="#" data-act="theme"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span>Theme</span></a></li>
@@ -65,7 +74,7 @@
 		</div>
 	</div>
 	<table id=botton><tr>
-		<td><p class=p2>Prusa Connect ESP32 cam</p> <p class=p3>Web UI <span id="web-version">2.5.2</span></p> </td>
+		<td><p class=p2>Prusa Connect ESP32 cam</p> <p class=p3>Web UI <span id="web-version">2.5.3</span></p> </td>
 		<td><p class=p3>Author</p> <p class=p2>Miroslav Pivovarsky</p> </td>
 		<td><a class=p3 href="https://forum.prusa3d.com/forum/prusa-connect-prusalink" id="forum-link" target="_blank" rel="noopener">Forum</a> | <a class=p3 href="https://help.prusa3d.com/guide/esp-camera-for-prusa-connect_390199" id="help-link" target="_blank" rel="noopener">Help</a> | <a href="license.html" class=p3>Licence</a> | <a href="gtac.html" class=p3>General Terms and Conditions</a> | <a href="privacypolicy.html" class=p3>Privacy Policy</a> | <a href="cookie.html" class=p3>Cookie Preferences</a> </td>
 		<td><a href="https://github.com/Prusa-Development/Prusa-Firmware-ESP32-Cam/" id="github-link" target="_blank" rel="noopener"><svg height="25"><image href="github-icon.svg"></svg></a></td>

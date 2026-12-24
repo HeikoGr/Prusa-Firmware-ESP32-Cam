@@ -188,9 +188,33 @@ void Server_InitWebServer_JsonData() {
     doc_json["tl_frames"] = TimelapseAvi.GetFrameCount();
     doc_json["tl_play"] = TimelapseAvi.GetPlayableFrames();
     doc_json["tl_name"] = Server_SdBaseName(TimelapseAvi.GetPath().c_str());
+    doc_json["tl_err"] = TimelapseAvi.GetErrorText();
 #endif
 #if (defined(ENABLE_PRUSALINK) && (true == ENABLE_PRUSALINK))
     doc_json["printer"] = PrusaLink_GetState();
+    const PrusaLinkInfo_t pl = PrusaLink_GetInfo();
+    if (true == pl.Valid) {
+      JsonObject print = doc_json["pl"].to<JsonObject>();
+      print["nozzle"] = serialized(String(pl.TempNozzle, 1));
+      print["nozzle_target"] = serialized(String(pl.TargetNozzle, 1));
+      print["bed"] = serialized(String(pl.TempBed, 1));
+      print["bed_target"] = serialized(String(pl.TargetBed, 1));
+      print["z"] = serialized(String(pl.AxisZ, 1));
+      print["speed"] = pl.Speed;
+      print["flow"] = pl.Flow;
+      print["fan_print"] = pl.FanPrint;
+      print["fan_hotend"] = pl.FanHotend;
+      if (true == pl.HasJob) {
+        JsonObject job = print["job"].to<JsonObject>();
+        job["id"] = pl.JobId;
+        job["name"] = pl.FileName;
+        job["progress"] = serialized(String(pl.Progress, 1));
+        job["remaining"] = pl.TimeRemaining;
+        job["printing"] = pl.TimePrinting;
+        job["change_in"] = pl.FilamentChangeIn;
+        job["thumb"] = (pl.ThumbLen > 0);
+      }
+    }
 #endif
 #if (true == WEBRTC_ENABLE)
     /* live video over WebRTC (Prusa Connect / Prusa app) */
@@ -706,7 +730,7 @@ void Server_InitWebServer_WebPages() {
       }
       String fn = String(TIMELAPS_PHOTO_FOLDER) + "/" + TIMELAPS_VIDEO_PREFIX + SystemLog.GetSystemTime() + TIMELAPS_VIDEO_SUFFIX;
       bool ok = TimelapseAvi.Begin(fn, SystemCamera.GetFrameSizeWidth(), SystemCamera.GetFrameSizeHeight(), TIMELAPS_VIDEO_FPS);
-      request->send(200, F("text/plain"), ok ? ("Recording started: " + fn) : String("Failed to start recording"));
+      request->send(200, F("text/plain"), ok ? ("Recording started: " + fn) : String("Failed to start recording"));  /* the reason is in /status, tl_err */
 
     } else if (request->hasArg("stop")) {
       bool ok = TimelapseAvi.End();
@@ -725,6 +749,29 @@ void Server_InitWebServer_WebPages() {
       return;
     String s = PrusaLink_GetState() + (PrusaLink_GetAutoTimelapse() ? "  [auto-TL ON]" : "  [auto-TL OFF]");
     request->send(200, F("text/plain"), s);
+  });
+
+  /* route for the preview image of the current print, loaded from the printer. The page adds the id of the print */
+  server.on("/pl_thumb", HTTP_GET, [](AsyncWebServerRequest* request) {
+    if (Server_CheckBasicAuth(request) == false)
+      return;
+
+    size_t len = 0;
+    std::shared_ptr<uint8_t> image = PrusaLink_GetThumbnail(&len);
+    if ((NULL == image) || (0 == len)) {
+      request->send(404, F("text/plain"), F("No preview image"));
+      return;
+    }
+    AsyncWebServerResponse* response = request->beginResponse("image/png", len, [image, len](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (index >= len) {
+        return 0;
+      }
+      size_t part = min(maxLen, len - index);
+      memcpy(buffer, image.get() + index, part);
+      return part;
+    });
+    response->addHeader("Cache-Control", "no-cache");
+    request->send(response);
   });
 
   /* route to get / set the PrusaLink printer IP + API key */
@@ -1957,6 +2004,12 @@ char *Server_GetJsonData() {
   doc_json["sd_status"] = (SystemLog.GetCardDetectedStatus() == true) ? F("Card detected")
                           : (SystemLog.GetCardMountFailed() == true) ? F("Corrupt - use Recover/Reformat below")
                           : F("No card detected");
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+  /* "detected" only means mounted and readable */
+  if ((true == SystemLog.GetCardDetectedStatus()) && (TimelapseAvi.GetErrorText().length() > 0)) {
+    doc_json["sd_status"] = F("Card detected, but the last recording failed - see the tab Timelapse");
+  }
+#endif
   doc_json["sd_total"] = SystemLog.GetCardSizeMB();
   doc_json["sd_free_p"] = SystemLog.GetFreeSpacePercent();
   doc_json["sd_used_p"] = SystemLog.GetUsedSpacePercent();

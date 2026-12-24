@@ -14,9 +14,32 @@
 #pragma once
 
 #include <Arduino.h>
+#include <memory>
 #include "../../mcu_cfg.h"
 
 #if (defined(ENABLE_PRUSALINK) && (true == ENABLE_PRUSALINK))
+
+/* Values of the printer from the last successful poll. Negative times: the printer does not know them */
+struct PrusaLinkInfo_t {
+  bool Valid;              ///< the last poll was successful
+  bool HasJob;             ///< a print is loaded (running, paused, finished and not confirmed)
+  int32_t JobId;           ///< id of the print
+  float Progress;          ///< [%]
+  int32_t TimeRemaining;   ///< [s]
+  int32_t TimePrinting;    ///< [s]
+  int32_t FilamentChangeIn;  ///< time to the next filament change or pause [s]
+  float TempNozzle, TargetNozzle;  ///< [*C]
+  float TempBed, TargetBed;  ///< [*C]
+  float AxisZ;             ///< [mm]
+  int32_t Speed, Flow;     ///< [%]
+  int32_t FanPrint, FanHotend;  ///< [rpm]
+  String FileName;         ///< name of the printed file, empty = not known yet
+  size_t ThumbLen;         ///< size of the preview image, 0 = no image
+};
+PrusaLinkInfo_t PrusaLink_GetInfo();
+
+/* Preview image (PNG) of the current print, NULL = no image. The caller shares the memory, a new print does not release it */
+std::shared_ptr<uint8_t> PrusaLink_GetThumbnail(size_t *o_len);
 
 /* Poll the PrusaLink API. Rate-limited internally to PRUSALINK_POLL_INTERVAL_S;
    safe to call frequently from a periodic task. */

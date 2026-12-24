@@ -873,6 +873,39 @@ td.w2:not([align]) {
 }
 
 /* ----- tabs focus & zoom and timelapse, player ----- */
+#print {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+#print_thumb {
+    display: block;
+    max-width: 100%;
+    max-height: 200px;
+    margin: 0 auto 8px;
+}
+
+#print .p1 {
+    margin: 6px 0;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+#print_name {
+    overflow-wrap: anywhere;
+}
+
+#print_bar {
+    width: 100%;
+    accent-color: var(--accent);
+}
+
+#tl_err {
+    color: var(--crit);
+    font-weight: 600;
+}
+
 [hidden] {
     display: none !important;
 }

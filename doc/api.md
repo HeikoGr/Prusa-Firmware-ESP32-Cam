@@ -47,13 +47,14 @@ Replace `IP` with the address of the camera. With the login switched on (tab **A
 | `http://IP/sd_list` | Files on the microSD card |
 | `http://IP/sd_get?path=...` | Download a file of the timelapse folder |
 | `http://IP/prusalink_status` | Printer state over PrusaLink |
+| `http://IP/pl_thumb` | Preview image (PNG) of the current print |
 | `http://IP/pl_auto?on`, `?off` | Record every print on/off |
 
 ### System
 
 | Command | Description |
 |---|---|
-| `http://IP/status` | JSON: photo, stream, printer, timelapse, live video (`webrtc`) |
+| `http://IP/status` | JSON: photo, stream, printer, timelapse (`tl_err`: why the last recording failed), live video (`webrtc`), values of the printer (`pl`: temperatures, progress, times) |
 | `http://IP/get_logs` | Log of the current start |
 | `http://IP/get_bootlog` | Log of the start |
 | `http://IP/get_errorlog` | Warnings and errors of the current start |

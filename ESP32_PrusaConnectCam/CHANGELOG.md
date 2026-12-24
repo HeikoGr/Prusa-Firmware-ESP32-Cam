@@ -20,6 +20,19 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.56 — 2026-12-23
+
+### Added
+- **Printer values under the photo** (PrusaLink): file name and preview image of the print, progress, remaining time and
+  time of the end, nozzle and bed temperature, Z, speed, flow, fans. `/status` has them as `pl`, the image is
+  `/pl_thumb`. The image is read once for each print and kept in the PSRAM.
+
+### Fixed
+- **Timelapse video:** a card that no longer takes data is noticed at the start of the recording, not with the first
+  frame, and no empty `.avi` stays on the card. The tab Timelapse shows the reason (no free space, cannot create the
+  file, cannot write to the card) until the next successful start. `/status` has it as `tl_err`, the log also has
+  the file, the number of frames and errno.
+
 ## 1.1.4-xiao-ov5640.55 — 2026-12-18
 
 Tested on the XIAO ESP32-S3 Sense with OV5640 (ESP-IDF build): WiFi and mobile data, photos, web server.

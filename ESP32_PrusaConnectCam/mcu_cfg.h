@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.55"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.56"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -272,6 +272,9 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define PRUSALINK_DEFAULT_IP        F("192.168.1.100")      ///< default printer LAN IP (set yours here or edit in the web UI)
 #define PRUSALINK_POLL_INTERVAL_S   10                      ///< poll interval [s]
 #define PRUSALINK_HTTP_TIMEOUT_MS   4000                    ///< HTTP request timeout [ms]
+#define PRUSALINK_THUMB_MAX_SIZE    (256 * 1024)            ///< maximum size of the preview image of the print, in PSRAM [B]
+#define PRUSALINK_THUMB_TIMEOUT_MS  15000                   ///< maximum time for the download of the preview image [ms]
+#define PRUSALINK_JOB_ATTEMPTS      3                       ///< attempts to read the file name and the preview image of one print
 #define PRUSALINK_AUTO_TIMELAPSE    true                    ///< default state of auto start/stop timelapse on print
 
 /* ---------------- FACTORY CFG  ----------------*/
