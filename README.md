@@ -43,6 +43,16 @@ Download the files from the [latest release](../../releases/latest).
 - For a first installation over USB, each board needs the `.zip` file of the release (XIAO with live video:
   `*_usb-flash-0x0.bin`). See [Installation](doc/installation.md).
 
+## Printable case for the Prusa Core One
+
+[<img src="hardware/core-one-case/images/assembled.png" alt="Rendering of the closed camera case with its magnet holder" height="300">](hardware/core-one-case/README.md)
+[<img src="hardware/core-one-case/images/boards-in-case.png" alt="Rendering of the open case with the XIAO, heatsinks and camera inside" height="300">](hardware/core-one-case/README.md)
+
+A case for the XIAO ESP32-S3 Sense with OV5640. It snaps onto a holder that sits in a corner of the printer with three
+magnets. The boards and the camera click in, heatsinks have room, and the USB-C and microSD sockets stay accessible.
+
+**[Case, STL files and instructions](hardware/core-one-case/README.md)**
+
 ## Quick start
 
 1. **Flash the firmware:** over USB for a new board, or with **Update from File** in the **System** tab for a camera
