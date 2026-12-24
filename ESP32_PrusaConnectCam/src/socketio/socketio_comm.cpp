@@ -373,7 +373,7 @@ bool SocketIoComm::SendStatus() {
   char uptime_text[SOCKETIO_UPTIME_TEXT_LEN];
   SioUptimeText(uptime, uptime_text, sizeof(uptime_text));
   char time_zone[SOCKETIO_TIMEZONE_TEXT_LEN];
-  SioTimezoneText(NTP_GTM_OFFSET_SEC, time_zone, sizeof(time_zone));
+  SioTimezoneText(SioLocalUtcOffset(time(NULL)), time_zone, sizeof(time_zone));
 
   camera_protocol_CameraToServer msg = camera_protocol_CameraToServer_init_zero;
   SioPbSetEncodeString(&msg.camera_token, AuthToken.c_str());
@@ -428,7 +428,7 @@ bool SocketIoComm::SendStatus() {
     msg.system.webrtc.status = camera_protocol_BooleanState_ENABLE;
   }
 
-  /* the time from NTP with NTP_GTM_OFFSET_SEC (UTC), the timezone is not set from the server */
+  /* the time from NTP in NTP_TIMEZONE, the timezone is not set from the server */
   msg.system.has_system_time = true;
   SioPbSetEncodeString(&msg.system.system_time.timezone, time_zone);
   msg.system.system_time.timesync = (true == SystemLog.GetNtpTimeSynced()) ? camera_protocol_BooleanState_ENABLE : camera_protocol_BooleanState_DISABLE;

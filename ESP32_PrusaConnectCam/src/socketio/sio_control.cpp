@@ -260,6 +260,24 @@ void SioUptimeText(uint64_t i_seconds, char *o_text, size_t i_size) {
 }
 
 /**
+ * @brief Offset of the local time (NTP_TIMEZONE, with daylight saving) from UTC
+ *
+ * @param time_t - time
+ * @return int32_t - offset [s]
+ */
+int32_t SioLocalUtcOffset(time_t i_time) {
+  struct tm local;
+  struct tm utc;
+  localtime_r(&i_time, &local);
+  gmtime_r(&i_time, &utc);
+  int32_t days = local.tm_yday - utc.tm_yday;
+  if (local.tm_year != utc.tm_year) {
+    days = (local.tm_year > utc.tm_year) ? 1 : -1;
+  }
+  return (((days * 24) + local.tm_hour - utc.tm_hour) * 60 + local.tm_min - utc.tm_min) * 60;
+}
+
+/**
  * @brief Timezone as text for the status, the same format as in Prusa-Cam: "UTC+2", "UTC-5", "UTC+5:30"
  *
  * @param int32_t - offset from UTC [s]

@@ -78,7 +78,8 @@ The full guide with screenshots: [Setup](doc/setup.md).
   `1.1.2-xiao-ov5640.44` comes from his repository
   [SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam) (branch
   `xiao-esp32s3-ov5640`), which this fork continues. His variant was based on Prusa 1.1.2; this fork brought it up to
-  date with Prusa 1.1.3 (version `.47`) and 1.1.4 (version `.52`), in addition to its own changes. His write-ups:
+  date with Prusa 1.1.3 (version `.47`) and 1.1.4 (version `.52`), in addition to its own changes. Later changes from that repository (up to
+  `1.1.2-xiao-ov5640.50`) are adapted in `.57` and `.58`, see the changelog. Write-ups:
   [the firmware](https://lovickconsulting.com/2026/11/09/prusa-connect-camera-core-one-esp32-s3-ov5640/) and
   [the Core One camera case](https://lovickconsulting.com/2026/12/13/core-one-camera-case-v2-parametric-openscad/).
 - **Camera case for the Prusa Core One:** Sam Lovick's parametric OpenSCAD case on

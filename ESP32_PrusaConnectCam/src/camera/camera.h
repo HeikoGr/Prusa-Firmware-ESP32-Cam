@@ -203,6 +203,7 @@ public:
   void SetAwb(bool);
   void SetAwbGain(bool);
   void SetAwbMode(uint8_t);
+  bool AutofocusSingle();
   void SetAec2(bool);
   void SetAeLevel(int8_t);
   void SetAecValue(uint16_t);

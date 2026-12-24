@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.57"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.58"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -236,8 +236,7 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 /* ----------------- NTP CFG --------------------*/
 #define NTP_SERVER_1                "pool.ntp.org"          ///< NTP server
 #define NTP_SERVER_2                "time.nist.gov"         ///< NTP server
-#define NTP_GTM_OFFSET_SEC          0                       ///< GMT offset in seconds. 0 = UTC. 3600 = GMT+1
-#define NTP_DAYLIGHT_OFFSET_SEC     0                       ///< daylight offset in seconds. 0 = no daylight saving time. 3600 = +1 hour
+#define NTP_TIMEZONE                "CET-1CEST,M3.5.0,M10.5.0/3" ///< POSIX time zone of the file names, EXIF and log, daylight saving is automatic. Default Central Europe, "UTC0" = UTC, "GMT0BST,M3.5.0/1,M10.5.0" = London, "EST5EDT,M3.2.0,M11.1.0" = New York
 
 /* ------------------ EXIF CFG ------------------*/
 #define CAMERA_MAKE                 "OmniVision"            ///< Camera make string
@@ -279,6 +278,15 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define PRUSALINK_THUMB_TIMEOUT_MS  15000                   ///< maximum time for the download of the preview image [ms]
 #define PRUSALINK_JOB_ATTEMPTS      3                       ///< attempts to read the file name and the preview image of one print
 #define PRUSALINK_AUTO_TIMELAPSE    true                    ///< default state of auto start/stop timelapse on print
+#define PRUSALINK_TIMELAPSE_WAIT    true                    ///< the auto timelapse starts when the printing really starts (print_start.h). false = with the job (homing, levelling, heating)
+#define ENABLE_AUTOFOCUS_ON_PRINT   true                    ///< focus the camera when the printing really starts (OV5640 with autofocus)
+#define PRINT_START_MIN_LEVEL_TEMP  150                     ///< printing starts with a nozzle target above all earlier ones of the job, the earlier one must be at least this [C]
+#define PRINT_START_MIN_NOZZLE_TEMP 190                     ///< without this step of the target: a nozzle target from here up counts as printing [C]
+#define PRINT_START_IGNORE_MS       (15 * 1000UL)           ///< the nozzle target is ignored this long after the start of the job, it can be from the preheating [ms]
+#define PRINT_START_FOCUS_DELAY_MS  (30 * 1000UL)           ///< focus this long after the nozzle reached the printing temperature [ms]
+#define PRINT_START_RECORD_DELAY_MS (50 * 1000UL)           ///< recording starts after this time, later than the focus: the first frame is sharp [ms]
+#define PRINT_START_NO_STEP_MS      (5 * 60 * 1000UL)       ///< additional time with a hot nozzle, when there was no step of the target [ms]
+#define PRINT_START_MAX_WAIT_MS     (30 * 60 * 1000UL)      ///< focus and record at the latest this long after the start of the job [ms]
 
 /* ---------------- FACTORY CFG  ----------------*/
 #define FACTORY_CFG_PHOTO_REFRESH_INTERVAL    30                ///< in the second

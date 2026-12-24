@@ -21,6 +21,25 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.58 — 2026-12-24
+
+Based on changes by **Sam Lovick** (`1.1.2-xiao-ov5640.46` and `.50` with its follow-up of
+[SamLovick/Prusa-Firmware-ESP32-Cam](https://github.com/SamLovick/Prusa-Firmware-ESP32-Cam)), adapted to this fork.
+
+### Added
+- **Autofocus at the start of the print** (PrusaLink, OV5640 with autofocus): 30 s after the nozzle reached the printing
+  temperature. Switch: `ENABLE_AUTOFOCUS_ON_PRINT`.
+
+### Changed
+- **"Record every print" starts when the printing really starts**, 50 s after the nozzle reached the printing temperature, and
+  not with homing, levelling and heating. The signal is the first nozzle target above the levelling temperature. Without
+  such a step a nozzle that is hot for 5 more minutes is enough; the recording starts at the latest 30 minutes after the
+  start of the job. A job that continues after an interruption is recorded again at once. `PRUSALINK_TIMELAPSE_WAIT false`
+  gives the old behaviour, the times are `PRINT_START_*`.
+- **Local time instead of UTC** in the file names of photos and videos, EXIF and log, with automatic daylight saving:
+  `NTP_TIMEZONE` (POSIX time zone, default Central Europe, `UTC0` = as before) replaces `NTP_GTM_OFFSET_SEC` and
+  `NTP_DAYLIGHT_OFFSET_SEC`. Prusa Connect gets the matching offset. Existing files keep their names.
+
 ## 1.1.4-xiao-ov5640.57 — 2026-12-24
 
 Based on changes by **Sam Lovick** (`1.1.2-xiao-ov5640.46`, `.47` and `.50` of

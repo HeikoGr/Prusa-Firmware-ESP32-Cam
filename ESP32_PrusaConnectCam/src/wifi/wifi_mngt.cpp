@@ -418,8 +418,8 @@ void WiFiMngt::StaConnectTimerCallback(void *i_arg) {
 */
 void WiFiMngt::SyncNtpTime() {
   if (WL_CONNECTED == WiFi.status()) {
-    /* configure NTP server and timezone to UTC */
-    configTime(NTP_GTM_OFFSET_SEC, NTP_DAYLIGHT_OFFSET_SEC, NTP_SERVER_1, NTP_SERVER_2);  // UTC
+    /* configure NTP server and the local time zone, daylight saving is automatic */
+    configTzTime(NTP_TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
     log->AddEvent(LogLevel_Info, F("Waiting for NTP time sync: "));
     log->SetNtpTimeSynced(false);
 
@@ -437,7 +437,7 @@ void WiFiMngt::SyncNtpTime() {
 
     /* report sync status */
     if (true == log->GetNtpTimeSynced()) {
-      log->AddEvent(LogLevel_Info, F("Sync NTP time done. Set UTC timezone"));
+      log->AddEvent(LogLevel_Info, F("Sync NTP time done. Time zone: "), String(NTP_TIMEZONE));
       NtpFirstSync = true;
     } else {
       log->AddEvent(LogLevel_Info, F("Sync NTP time fail"));

@@ -119,6 +119,30 @@ void Camera::InitAutofocus() {
 }
 
 /**
+   @brief Focus once, for the tasks outside of the web server. Waits for the camera: the init of the camera (frame size, live video)
+          releases the sensor of the driver
+   @param none
+   @return bool - true = command sent, false = no autofocus or error
+*/
+bool Camera::AutofocusSingle() {
+  bool ret = false;
+#if (defined(ENABLE_OV5640_AUTOFOCUS) && (true == ENABLE_OV5640_AUTOFOCUS))
+  if (pdTRUE != xSemaphoreTake(frameBufferSemaphore, pdMS_TO_TICKS(10000))) {
+    log->AddEvent(LogLevel_Warning, F("Autofocus: the camera is busy"));
+    return false;
+  }
+  if (true == OV5640_AfAvailable()) {
+    ret = OV5640_AfSingle();
+    if (false == ret) {
+      log->AddEvent(LogLevel_Warning, F("Autofocus command failed"));
+    }
+  }
+  xSemaphoreGive(frameBufferSemaphore);
+#endif
+  return ret;
+}
+
+/**
    @brief Size of the JPEG frame buffer of the driver for TFrameSize. The default of the driver is width * height / 5, a photo with
           many details is bigger and it is lost (cam_hal: FB-OVF). MEGA_CCM has its own size, see InitCameraModule()
    @param none

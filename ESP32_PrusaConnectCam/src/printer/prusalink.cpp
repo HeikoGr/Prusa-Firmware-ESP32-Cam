@@ -7,6 +7,7 @@
 */
 
 #include "prusalink.h"
+#include "print_start.h"
 
 #if (defined(ENABLE_PRUSALINK) && (true == ENABLE_PRUSALINK))
 
@@ -24,6 +25,7 @@
 
 static String currentState = F("unknown");
 static bool wasPrinting = false;
+static PrintStart printStart;      ///< only in the poll task
 static bool autoStartedRecording = false;
 static uint32_t lastPollMs = 0;
 static bool autoTimelapseEnabled = PRUSALINK_AUTO_TIMELAPSE;  ///< runtime toggle (default from mcu_cfg.h)
@@ -138,7 +140,7 @@ static void PrusaLink_HandleState(const String &state) {
 
   if ((true == printing) && (false == wasPrinting)) {
     SystemLog.AddEvent(LogLevel_Info, F("[PrusaLink] Printer state -> "), state);
-#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+#if (false == PRUSALINK_TIMELAPSE_WAIT) && (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
     if (true == autoTimelapseEnabled) {
       PrusaLink_StartTimelapse();
     }
@@ -151,6 +153,24 @@ static void PrusaLink_HandleState(const String &state) {
   }
 
   wasPrinting = printing;
+}
+
+/**
+   @brief Focus the camera and start the timelapse, when the printing really starts.
+*/
+static void PrusaLink_HandlePrintStart(const String &state, int32_t i_job_id, float i_temp, float i_target) {
+  const PrintStart::Actions act = printStart.Update(StateIsActive(state), (state == F("PRINTING")), i_job_id, i_temp, i_target, millis());
+#if (true == ENABLE_AUTOFOCUS_ON_PRINT)
+  if (true == act.Focus) {
+    SystemLog.AddEvent(LogLevel_Info, F("[PrusaLink] Printing is running - focus the camera"));
+    SystemCamera.AutofocusSingle();
+  }
+#endif
+#if (true == PRUSALINK_TIMELAPSE_WAIT) && (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+  if ((true == act.Record) && (true == autoTimelapseEnabled)) {
+    PrusaLink_StartTimelapse();
+  }
+#endif
 }
 
 /**
@@ -349,6 +369,7 @@ void PrusaLink_Poll() {
       jobId = doc["job"]["id"] | -1;
       ok = true;
       PrusaLink_HandleState(currentState);
+      PrusaLink_HandlePrintStart(currentState, jobId, doc["printer"]["temp_nozzle"] | 0.0f, doc["printer"]["target_nozzle"] | 0.0f);
     }
   } else if (code == 401 || code == 403) {
     currentState = F("auth failed");

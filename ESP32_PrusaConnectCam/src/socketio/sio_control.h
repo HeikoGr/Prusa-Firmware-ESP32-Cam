@@ -14,6 +14,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "../logging/log_level.h"
 #include "../protobuf/prusa_cam.pb.h"
@@ -42,6 +43,7 @@ camera_protocol_ImageRotation SioExifToRotation(uint8_t);
 bool SioLogLevelFromPb(camera_protocol_LogLevel, LogLevel_enum *);
 camera_protocol_LogLevel SioLogLevelToPb(LogLevel_enum);
 void SioUptimeText(uint64_t, char *, size_t);
+int32_t SioLocalUtcOffset(time_t);
 void SioTimezoneText(int32_t, char *, size_t);
 bool SioQualityFromPercent(uint32_t, uint8_t, uint8_t, uint8_t *);
 uint32_t SioQualityToPercent(uint8_t, uint8_t, uint8_t);
