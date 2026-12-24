@@ -17,10 +17,10 @@ included.
 
 | Part | OpenSCAD | STL | Filament (PETG, about) |
 |---|---|---|---|
-| Test rig: do the boards and the camera click in? | [scad](cam_case_v2_testrig.scad) | [stl](stl/cam_case_v2_testrig.stl) | 7 g |
-| Fit ring: does the holder snap into the case? | [scad](cam_holder_fitring.scad) | [stl](stl/cam_holder_fitring.stl) | 6 g |
-| Case | [scad](cam_case_v2.scad) | [stl](stl/cam_case_v2.stl) | 30 g with supports |
-| Holder | [scad](cam_holder.scad) | [stl](stl/cam_holder.stl) | 17 g |
+| Test rig: do the boards and the camera click in? | [scad](cam_case_v2_testrig.scad) | [stl](stl/cam_case_v2_testrig.stl) | 4 g |
+| Fit ring: does the holder snap into the case? | [scad](cam_holder_fitring.scad) | [stl](stl/cam_holder_fitring.stl) | 5 g |
+| Case | [scad](cam_case_v2.scad) | [stl](stl/cam_case_v2.stl) | 14 g |
+| Holder | [scad](cam_holder.scad) | [stl](stl/cam_holder.stl) | 14 g |
 
 The STL files are exported from the OpenSCAD files with the default values. Each OpenSCAD file stands alone.
 
@@ -43,19 +43,23 @@ The STL files are exported from the OpenSCAD files with the default values. Each
 
 ## Printing
 
+These settings were used for a print that fitted (case and holder together, under 2 hours on a Core One):
+
 | Setting | Value |
 |---|---|
-| Material | PETG (or ASA). Not PLA: it softens at about 55-60 °C, which an enclosed chamber can reach. |
-| Layer height | 0.2 mm |
-| Perimeters | 2 with a 0.6 mm nozzle, 3 or more with a 0.4 mm nozzle |
+| Material | PETG, 250 °C nozzle, 85 °C bed |
+| Nozzle, layer height | 0.4 mm, 0.2 mm |
+| Profile | 0.20mm STRUCTURAL, 2 perimeters, 15 % infill |
 | Orientation | As in the STL: case with the lens side down, holder with the plug down |
-| Supports, case and test rig | Yes, automatic |
-| Supports, holder and fit ring | No |
+| Supports | None |
 
-- **Supports on the holder:** if the slicer still wants some, set the overhang threshold to 45° or switch supports off.
+- **Material:** use the temperatures of your own filament. ASA should work too. Do not use PLA for the finished parts:
+  it softens at about 55-60 °C, which an enclosed chamber can reach.
+- **Supports:** the slicer may suggest some for the case, for example at the top of the large opening. The print above
+  worked without. For the holder, set the overhang threshold to 45° if supports still appear.
 - **Shrinkage:** there are no separate dimensions for PETG. Print case and holder in the same material, then both shrink
   alike and the joint keeps its fit.
-- **Clean up:** remove strings and support remains in the slots of the pegs and at the lip of the case before you test
+- **Clean up:** remove strings from the slots of the pegs and at the lip of the case before you test
   the fit.
 
 ## Fitting it to your parts

@@ -15,8 +15,8 @@
 // Frame: the frustum axis is Z. The lens face is at Z = 0 (the camera looks
 // down -Z); the open end, which clips onto the holder, is at Z = H + RIM_H.
 //
-// Print: lens face down on the bed, PETG, supports on (auto). The original was
-// tested on a CORE One, 0.6 mm nozzle, 0.20mm STRUCTURAL, 2 perimeters, 240/85 C.
+// Print: lens face down on the bed, PETG, no supports. Printed on a CORE One,
+// 0.4 mm nozzle, 0.20mm STRUCTURAL, 2 perimeters, 250/85 C.
 //
 // Assembly: camera into its seat; then press the two-board stack (lower board
 // first, XIAO above it) straight down from the open end until each board
