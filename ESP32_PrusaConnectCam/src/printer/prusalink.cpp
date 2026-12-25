@@ -16,6 +16,8 @@
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
 #include <esp_task_wdt.h>
+#include <lwip/priv/tcp_priv.h>
+#include <lwip/tcpip.h>
 
 #include "../logging/log.h"
 #include "../camera/camera.h"
@@ -37,7 +39,26 @@ static SemaphoreHandle_t infoMutex = xSemaphoreCreateMutex();  ///< guards info 
 static PrusaLinkInfo_t info = {};
 static std::shared_ptr<uint8_t> thumb;  ///< preview image of the print, info.ThumbLen
 static int32_t loadedJobId = -1;   ///< print with the loaded file name and preview image, only in the poll task
+static String thumbStatus = F("no print since the start of the camera");  ///< result of the last download of the preview image, infoMutex
 static uint8_t jobAttempts = 0;    ///< failed attempts for this print
+
+/**
+   @brief Send the TCP acknowledgement now. The printer sends one packet of 1 KB and waits for its acknowledgement. lwIP delays it
+          by up to 250 ms, and the download then stalls after 3 to 5 packets (measured with a Core One: the printer repeats the
+          packet once and does not continue). With an immediate acknowledgement the image needs less than 1 s.
+   @param uint16_t - local port of the connection
+*/
+static void PrusaLink_AckNow(uint16_t i_local_port) {
+  LOCK_TCPIP_CORE();
+  for (struct tcp_pcb *pcb = tcp_active_pcbs; NULL != pcb; pcb = pcb->next) {
+    if (pcb->local_port == i_local_port) {
+      tcp_ack_now(pcb);
+      tcp_output(pcb);
+      break;
+    }
+  }
+  UNLOCK_TCPIP_CORE();
+}
 
 /* target of HTTPClient::writeToStream(): PSRAM buffer with a limit of size and time */
 class ThumbSink : public Stream {
@@ -45,6 +66,9 @@ public:
   uint8_t *Buf = (uint8_t *)heap_caps_malloc(PRUSALINK_THUMB_MAX_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   size_t Len = 0;
   uint32_t Start = millis();
+  uint16_t LocalPort;
+
+  explicit ThumbSink(uint16_t i_local_port) : LocalPort(i_local_port) {}
 
   ~ThumbSink() { heap_caps_free(Buf); }
   size_t write(uint8_t i_data) override { return write(&i_data, 1); }
@@ -55,6 +79,7 @@ public:
     }
     memcpy(Buf + Len, i_data, i_len);
     Len += i_len;
+    PrusaLink_AckNow(LocalPort);
     return i_len;
   }
   int available() override { return 0; }
@@ -192,43 +217,87 @@ static int PrusaLink_Get(HTTPClient &http, WiFiClient &client, const String &i_p
 }
 
 /**
+   @brief Remember the result of the download of the preview image, for the log and /pl_thumb.
+*/
+static void PrusaLink_SetThumbStatus(const String &i_status) {
+  SystemLog.AddEvent(LogLevel_Warning, F("[PrusaLink] Preview image: "), i_status);
+  xSemaphoreTake(infoMutex, portMAX_DELAY);
+  thumbStatus = i_status;
+  xSemaphoreGive(infoMutex);
+}
+
+String PrusaLink_GetThumbStatus() {
+  xSemaphoreTake(infoMutex, portMAX_DELAY);
+  String ret = thumbStatus;
+  xSemaphoreGive(infoMutex);
+  return ret;
+}
+
+/**
+   @brief Percent-encode the path of a file, the printer decodes it.
+*/
+static String PrusaLink_EncodePath(const String &i_path) {
+  String ret;
+  for (size_t i = 0; i < i_path.length(); i++) {
+    const uint8_t c = (uint8_t)i_path[i];
+    if (((c < 0x80) && isalnum(c)) || (('\0' != c) && (NULL != strchr("/._~-", c)))) {
+      ret += (char)c;
+    } else {
+      char hex[4];
+      snprintf(hex, sizeof(hex), "%%%02X", c);
+      ret += hex;
+    }
+  }
+  return ret;
+}
+
+/**
    @brief Load the preview image of the print.
    @param const String & - path from the job, e.g. /thumb/l/usb/FILE~1.BGC
-   @return true = loaded, or the file has no image. false = try it again
+   @return true = loaded. false = try it again
 */
 static bool PrusaLink_LoadThumbnail(String i_path) {
   if (false == i_path.startsWith("/")) {
-    return true;
+    PrusaLink_SetThumbStatus(F("the printer reports no path"));
+    return false;
   }
-  i_path.replace(" ", "%20");
+  i_path = PrusaLink_EncodePath(i_path);
 
   WiFiClient client;
   HTTPClient http;
+  const uint32_t start = millis();
   int code = PrusaLink_Get(http, client, i_path);
   if (200 != code) {
+    String answer = (code > 0) ? http.getString().substring(0, 120) : HTTPClient::errorToString(code);
     http.end();
-    return (404 == code);
+    PrusaLink_SetThumbStatus("HTTP " + String(code) + " for " + i_path + ": " + answer);
+    return false;
   }
 
-  ThumbSink sink;
+  ThumbSink sink(client.localPort());
   int ret = http.writeToStream(&sink);
   http.end();
+  client.stop();
+  const String how = String(millis() - start) + " ms, attempt " + String(jobAttempts);
   static const uint8_t png[4] = { 0x89, 'P', 'N', 'G' };
   if ((ret < 0) || (sink.Len < sizeof(png)) || (0 != memcmp(sink.Buf, png, sizeof(png)))) {
-    SystemLog.AddEvent(LogLevel_Warning, F("[PrusaLink] Preview image not loaded: "), String(ret) + ", " + String(sink.Len) + " B");
+    PrusaLink_SetThumbStatus("download failed for " + i_path + ", result " + String(ret) + ", " + String(sink.Len) + " B, " + how);
     return false;
   }
 
   /* keep only the used part of the buffer */
   uint8_t *data = (uint8_t *)heap_caps_malloc(sink.Len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (NULL == data) {
+    PrusaLink_SetThumbStatus(F("no memory"));
     return false;
   }
   memcpy(data, sink.Buf, sink.Len);
   xSemaphoreTake(infoMutex, portMAX_DELAY);
   thumb = std::shared_ptr<uint8_t>(data, heap_caps_free);
   info.ThumbLen = sink.Len;
+  thumbStatus = "loaded, " + String(sink.Len) + " B, " + how;
   xSemaphoreGive(infoMutex);
+  SystemLog.AddEvent(LogLevel_Info, F("[PrusaLink] Preview image: "), PrusaLink_GetThumbStatus());
   return true;
 }
 
@@ -251,6 +320,7 @@ static void PrusaLink_LoadJob(int32_t i_job_id) {
 
     JsonDocument doc(&SystemJsonAllocator);
     if ((200 != code) || deserializeJson(doc, payload) || ((doc["id"] | -1) != i_job_id)) {
+      PrusaLink_SetThumbStatus("no answer for the print " + String(i_job_id) + ", HTTP " + String(code) + ", " + String(payload.length()) + " B");
       return;
     }
     const char *name = doc["file"]["display_name"] | (doc["file"]["name"] | "");

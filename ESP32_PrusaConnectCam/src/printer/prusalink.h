@@ -40,6 +40,7 @@ PrusaLinkInfo_t PrusaLink_GetInfo();
 
 /* Preview image (PNG) of the current print, NULL = no image. The caller shares the memory, a new print does not release it */
 std::shared_ptr<uint8_t> PrusaLink_GetThumbnail(size_t *o_len);
+String PrusaLink_GetThumbStatus();  ///< result of the last download, why there is no image
 
 /* Poll the PrusaLink API. Rate-limited internally to PRUSALINK_POLL_INTERVAL_S;
    safe to call frequently from a periodic task. */

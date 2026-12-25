@@ -759,7 +759,7 @@ void Server_InitWebServer_WebPages() {
     size_t len = 0;
     std::shared_ptr<uint8_t> image = PrusaLink_GetThumbnail(&len);
     if ((NULL == image) || (0 == len)) {
-      request->send(404, F("text/plain"), F("No preview image"));
+      request->send(404, F("text/plain"), "No preview image: " + PrusaLink_GetThumbStatus());
       return;
     }
     AsyncWebServerResponse* response = request->beginResponse("image/png", len, [image, len](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {

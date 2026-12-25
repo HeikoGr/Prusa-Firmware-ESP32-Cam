@@ -21,6 +21,14 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.59 — 2026-12-25
+
+### Fixed
+- **Preview image of the print** did not arrive: the download from the printer stalled after 2 to 5 KB. The printer waits
+  for the acknowledgement of each packet, the camera now sends it at once instead of up to 250 ms later.
+- The path of the image is percent-encoded (umlauts, `%`, `#`, brackets). A failed download or an answer 404 is repeated
+  with the next polls, up to 20 attempts. `/pl_thumb` and the log show why there is no image.
+
 ## 1.1.4-xiao-ov5640.58 — 2026-12-24
 
 Based on changes by **Sam Lovick** (`1.1.2-xiao-ov5640.46` and `.50` with its follow-up of
