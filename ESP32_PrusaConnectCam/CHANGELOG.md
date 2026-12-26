@@ -21,6 +21,12 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.60 — 2026-12-26
+
+### Changed
+- **New favicon** of the web interface: a camera that ends in a print nozzle. A browser may show the old icon until its
+  cache expires.
+
 ## 1.1.4-xiao-ov5640.59 — 2026-12-25
 
 ### Fixed
