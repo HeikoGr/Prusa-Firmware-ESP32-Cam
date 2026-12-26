@@ -21,6 +21,13 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.64 — 2026-12-26
+
+### Changed
+- **More compact web interface**: the settings in the tabs Camera and System are in groups, side by side when the window is
+  wide enough. The tabs start at the left edge.
+- The icons (theme, light, refresh, reboot) are in the header, they no longer wrap below the tabs.
+
 ## 1.1.4-xiao-ov5640.63 — 2026-12-26
 
 ### Changed

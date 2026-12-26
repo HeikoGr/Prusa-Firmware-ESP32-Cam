@@ -82,7 +82,6 @@ hr {
 /* texts and controls of the pages (tabs) are 20 % larger */
 #content {
     zoom: 1.2;
-    padding-left: 67px;   /* 80 px on the screen: the content starts at the left, not in the middle */
 }
 /* the texts start exactly under the first tab */
 #content table {
@@ -91,15 +90,6 @@ hr {
 #content td:first-child,
 #center_tb > tbody > tr > td {
     padding-left: 0;
-}
-@media (max-width: 1250px) {
-    /* a narrower window: less space on the left, nothing overflows */
-    #content {
-        padding-left: 17px;
-    }
-    #cfg_bar #links {
-        padding-left: 20px;
-    }
 }
 #content center {
     text-align: left;
@@ -218,43 +208,34 @@ nav {
     padding: 4px 8px 14px;
     font-size: 16px;
 }
-/* the tabs start 80 px from the left, in line with the content below them */
-#links {
-    padding-left: 80px;
-}
 #links li:first-child {
     padding-left: 0;
 }
+/* the actions of the camera: icons in the header, the names are in the tooltips */
 .actions {
     display: flex;
-    height: 20px;
-    margin: 4px 0 14px 8px;
-    padding: 0 0 0 12px;
+    align-items: center;
+    margin: 0 4px 0 0;
+    padding: 0 0 0 8px;
     border-left: 1px solid var(--line2);
-}
-#cfg_bar .actions li {
-    padding: 0 5px;
-    font: 500 13px/20px var(--ff);
-}
-.actions li:last-child {
-    padding-right: 0;
+    list-style: none;
 }
 .actions a {
-    display: flex;
-    align-items: center;
+    display: block;
+    padding: 6px;
+    color: var(--ink2);
+}
+.actions a:hover {
+    color: var(--ink);
 }
 .actions .ico {
-    width: 19px;
-    height: 19px;
+    display: block;
+    width: 21px;
+    height: 21px;
+    margin: 0;
 }
-/* a narrower window: icons only, the names are in the tooltips */
-@media (max-width: 1700px) {
-    .actions span {
-        display: none;
-    }
-    .actions .ico {
-        margin: 0 2px;
-    }
+.actions span {
+    display: none;
 }
 #cfg_bar li a {
     text-decoration: none;
@@ -462,25 +443,72 @@ input[type=file]::file-selector-button {
     line-height: 15px;
     overflow-wrap: anywhere;
 }
-/* data table */
-#data {
-    font-family: var(--ff);
-    border-collapse: collapse;
+/* groups of settings in as many columns as fit */
+.cards {
+    columns: 2 310px;
+    column-gap: 12px;
+}
+.data {
+    break-inside: avoid;
+    display: inline-table;   /* Firefox splits a normal table between the columns */
     width: 100%;
+    margin: 0 0 12px;
+    padding: 6px 10px 8px;
     table-layout: fixed;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    font-family: var(--ff);
 }
-#data td, #data th {
-    padding: 8px;
+.data th {
+    padding: 2px 0 4px;
+    font: 600 12px/17px var(--ff);
+    text-align: left;
 }
-#data td:first-child,
-#update td:first-child {
-    width: 215px;   /* the same column of the labels in all the tables */
+.data td {
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+}
+#content .data td {
+    line-height: 16px;
+}
+.data col:first-child {
+    width: 104px;
+}
+.data td:first-child {
+    padding-right: 8px;
+    overflow-wrap: break-word;
+}
+.data input[type=text] {
+    width: 118px;
+}
+.data .slider {
+    width: 118px;
+}
+.data [class^="btn"] {
+    max-width: 100%;
+    margin: 1px 0;
+}
+.data .progress-bar {
     white-space: nowrap;
 }
-#data th {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    text-align: left;
+.data #refreshid {
+    width: 60px;
+}
+.data input[type=file] {
+    max-width: 100%;
+}
+.data .row {
+    gap: 5px;
+}
+.data [data-act="log"] {
+    padding: 0 9px;
+}
+.data .progress-container {
+    width: 100%;
+}
+.content .cards {
+    margin-top: 12px;
 }
 /* RANGE */
 .slider {
@@ -754,21 +782,6 @@ td.w2:not([align]) {
     font: 600 12px/17px var(--ff);
     color: var(--ink);
 }
-/* update table */
-#update {
-    font-family: var(--ff);
-    border-collapse: collapse;
-    width: 100%;
-    table-layout: fixed;
-}
-#update td, #update th {
-    padding: 8px;
-}
-#update th {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    text-align: left;
-}
 .underlined-text {
     text-decoration: underline var(--line2);
     color: var(--ink);
@@ -797,6 +810,18 @@ td.w2:not([align]) {
     display: none;
 }
 
+/* the tabs stay in one line next to the photo */
+@media (min-width: 1001px) and (max-width: 1200px) {
+    #cfg_bar li {
+        padding: 4px 5px 14px;
+        font-size: 15px;
+    }
+    .layout {
+        gap: 20px;
+        margin-left: 12px;
+    }
+}
+
 /* ----- RESPONSIVE: narrow windows, tablets and phones - one column ----- */
 @media (max-width: 1000px) {
     .layout {
@@ -813,40 +838,31 @@ td.w2:not([align]) {
     #logo {
         margin-left: 4px;
     }
-    /* the actions of the camera move to the header, next to the logo */
-    .actions {
-        position: absolute;
-        top: 14px;
-        right: 12px;
-        height: auto;
-        margin: 0;
-        padding: 0;
-        border: 0;
-    }
-    #cfg_bar .actions li {
-        padding: 0;
-    }
-    .actions a {
-        padding: 8px;
-    }
-    .actions .ico {
-        width: 22px;
-        height: 22px;
-        margin: 0;
-    }
-    #content,
-    #cfg_bar #links {
-        padding-left: 0;
-    }
 }
 /* ----- RESPONSIVE: phones ----- */
 @media (max-width: 600px) {
     #logo {
         height: 28px;
     }
+    /* logo and actions in the first line, the links below them */
+    nav {
+        flex-wrap: wrap;
+        row-gap: 8px;
+    }
     .actions {
-        top: 11px;
-        right: 8px;
+        margin-left: auto;
+        border: 0;
+    }
+    .top-links {
+        order: 1;
+        width: 100%;
+    }
+    .cards {
+        columns: 1;
+    }
+    .data input[type=text],
+    .data .slider {
+        width: 98px;
     }
     .p1 {
         font-size: 16px;
@@ -861,10 +877,10 @@ td.w2:not([align]) {
         font-size: 15px;
     }
     /* forms: the label above its control */
-    #content table:not(#wifi_ntw, #files_tb),
-    #content :not(#wifi_ntw, #files_tb) > tbody,
-    #content :not(#wifi_ntw, #files_tb) > tbody > tr,
-    #content :not(#wifi_ntw, #files_tb) > tbody > tr > td {
+    #content table:not(#wifi_ntw, #files_tb, .data),
+    #content :not(#wifi_ntw, #files_tb, .data) > tbody,
+    #content :not(#wifi_ntw, #files_tb, .data) > tbody > tr,
+    #content :not(#wifi_ntw, #files_tb, .data) > tbody > tr > td {
         display: block;
         width: auto !important;
     }
@@ -872,19 +888,11 @@ td.w2:not([align]) {
         text-align: left;
     }
     #content td:empty:not([style]),
-    #data td[style] + td[style] {
+    #content td[style] + td[style] {
         display: none;
     }
     .pc1, .pc2, .ps1, .ps2, .pa1, .pa2, td.w2 {
         line-height: 16px;
-    }
-    #data td,
-    #update td {
-        padding: 3px 0 8px;
-    }
-    #data td:first-child,
-    #update td:first-child {
-        padding: 8px 0 0;
     }
     /* controls big enough for a finger; 14 px text keeps iOS from zooming into a focused field */
     input[type=text],
