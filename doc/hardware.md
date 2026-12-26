@@ -33,7 +33,7 @@ Use a **high-endurance** microSD card (the kind sold for dash cams). Format it F
 
 The firmware fixes in the changelog make any card mount on the XIAO. But ordinary cards still sometimes failed to start
 at boot or needed formatting after a lot of timelapse writing; a high-endurance card ended that. If a card becomes
-corrupt, the **System** tab has **Recover / Reformat SD**.
+corrupt, the **System** tab has **Format SD card**.
 
 - **ESP32-S3 boards:** the card can be inserted and removed while the camera runs.
 - **ESP32 boards** (Ai-Thinker ESP32-cam, ...): the card is detected only during the start. Insert it before switching

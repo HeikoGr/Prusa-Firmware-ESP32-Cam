@@ -10,6 +10,7 @@
 */
 
 #include "micro_sd.h"
+#include <esp_vfs_fat.h>
 #include "../logging/log.h"  // SystemLog (for boot-log-visible SD diagnostics)
 
 /**
@@ -76,49 +77,65 @@ void MicroSd::DeinitSdCard() {
   SdUnlock();
 }
 
-/**
-   @brief Reformat the SD card to FAT32 (recovery for a corrupt card).
+/* the format function of ESP-IDF needs the card structure, it is a protected member of the SD_MMC class */
+struct SdMmcAccess : public fs::SDMMCFS {
+  static sdmmc_card_t *GetCard(fs::SDMMCFS &i_sd) {
+    return i_sd.*(&SdMmcAccess::_card);
+  }
+};
 
-          Mounts with format_if_mount_failed = true: if the card is unreadable
-          (corrupt FAT) it is reformatted so it works again; if the card already
-          mounts cleanly it is left untouched (this call can't wipe a good card).
-          Intended to be triggered manually from the web UI so the user never has
-          to pull the card and reformat it in Windows.
-   @return bool - true if the card is mounted (recovered or already OK) afterwards
+/**
+   @brief Format the SD card to FAT32, ALL FILES on it are lost. Also for a card with a damaged file system, which can not be mounted.
+          It can take a minute and holds the card mutex: call it only from a task without the watchdog.
+   @return bool - true if the card is formatted and mounted
 */
 bool MicroSd::FormatCard() {
-  CardFormatting = true;
+  CardFormatting = true;  /* the logger does not wait for the mutex */
   SdLock();
+  const bool mounted = CardDetected;
   CardDetected = false;  /* other tasks do not use the card during formatting */
   bool ok = false;
+  const uint32_t start = millis();
 
-  SystemLog.AddEvent(LogLevel_Warning, F("SD: manual Recover/Reformat requested"));
-
-  /* close any file we might be holding open, then fully tear down the bus */
+  SystemLog.AddEvent(LogLevel_Warning, F("SD: formatting of the card started"));
+  SystemLog.LogCloseFile();
   if (file) {
     file.close();
   }
-  SD_MMC.end();
-  delay(100);
-  SD_MMC.setPins(SD_PIN_CLK, SD_PIN_CMD, SD_PIN_DATA0);
 
-  /* slow, reliable clock for the format/mount */
-  if (SD_MMC.begin(SD_CARD_MOUNT_POINT, true, true, SD_INIT_FREQ_FALLBACK_KHZ)) {
-    if (SD_MMC.cardType() != CARD_NONE) {
-      ok = true;
-      CardDetected = true;
-      DetectAfterBoot = true;
-      CardMountFailed = false;
-      CheckCardUsedStatus();
-      SystemLog.AddEvent(LogLevel_Info, F("SD: card is mounted after Recover/Reformat"));
-    } else {
-      CardDetected = false;
-      SystemLog.AddEvent(LogLevel_Error, F("SD: Recover/Reformat - no card responding on the bus"));
+  sdmmc_card_t *card = SdMmcAccess::GetCard(SD_MMC);
+  if ((true == mounted) && (NULL != card)) {
+    esp_vfs_fat_mount_config_t cfg = {};
+    cfg.format_if_mount_failed = false;
+    cfg.max_files = 5;                      /* the same as in SD_MMC.begin() */
+    cfg.allocation_unit_size = (SD_MMC.cardSize() > (32ULL * 1024 * 1024 * 1024)) ? (64 * 1024) : (32 * 1024);
+    esp_err_t err = esp_vfs_fat_sdcard_format_cfg(SD_CARD_MOUNT_POINT, card, &cfg);
+    ok = (ESP_OK == err) && (0 != SD_MMC.totalBytes());
+    if (false == ok) {
+      SystemLog.AddEvent(LogLevel_Error, F("SD: formatting failed: "), String(esp_err_to_name(err)));
     }
   } else {
-    CardDetected = false;
-    CardMountFailed = true;
-    SystemLog.AddEvent(LogLevel_Error, F("SD: Recover/Reformat failed - card not responding"));
+    /* the card can not be mounted: SD_MMC formats it during the mount */
+    const int freq[] = {SD_INIT_FREQ_KHZ, SD_INIT_FREQ_FALLBACK_KHZ};
+    for (uint8_t i = 0; (i < 2) && (false == ok); i++) {
+      SD_MMC.end();
+      delay(100);
+      SD_MMC.setPins(SD_PIN_CLK, SD_PIN_CMD, SD_PIN_DATA0);
+      ok = (true == SD_MMC.begin(SD_CARD_MOUNT_POINT, true, true, freq[i])) && (CARD_NONE != SD_MMC.cardType());
+    }
+    if (false == ok) {
+      SystemLog.AddEvent(LogLevel_Error, F("SD: formatting failed, the card is not responding"));
+    }
+  }
+
+  CardDetected = ok;
+  CardMountFailed = !ok;
+  if (true == ok) {
+    DetectAfterBoot = true;
+    CheckCardUsedStatus();
+    SystemLog.AddEvent(LogLevel_Warning, "SD: card formatted, " + String((millis() - start) / 1000) + " s, free: " + String(CardFreeMB) + " MB");
+  } else {
+    ResetCardUsedStatus();  /* the logger task mounts the card again (hotplug) */
   }
 
   SdUnlock();
@@ -272,10 +289,10 @@ void MicroSd::InitSdCard(bool i_verbose) {
     /* distinguish "card present but filesystem corrupt" from "no card / not
        responding": cardType() != CARD_NONE means the card answered on the bus
        but the FAT could not be mounted -> corruption the user can recover from
-       with the web "Recover / Reformat SD" button (no Windows needed). */
+       with the web "Format SD card" button (no Windows needed). */
     if (SD_MMC.cardType() != CARD_NONE) {
       CardMountFailed = true;
-      if (true == i_verbose) SystemLog.AddEvent(LogLevel_Error, F("SD card present but filesystem could NOT be mounted - likely corrupt. Use 'Recover / Reformat SD' on the System page to fix it."));
+      if (true == i_verbose) SystemLog.AddEvent(LogLevel_Error, F("SD card present but filesystem could NOT be mounted - likely corrupt. Use 'Format SD card' on the System page to fix it."));
     } else {
       if (true == i_verbose) SystemLog.AddEvent(LogLevel_Error, F("SD Card Mount Failed after all attempts (no card / not responding on the bus)"));
     }

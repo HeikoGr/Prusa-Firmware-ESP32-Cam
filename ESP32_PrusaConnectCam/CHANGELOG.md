@@ -21,6 +21,13 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.63 — 2026-12-26
+
+### Changed
+- **"Format SD card"** (tab System) replaces "Recover / Reformat SD": it formats every card to FAT32, not only a card that can
+  not be read. ALL files on the card are lost. It is refused during a timelapse recording. The formatting runs in the
+  background, the web page stays usable. `/sd_format` needs `confirm=erase`.
+
 ## 1.1.4-xiao-ov5640.62 — 2026-12-26
 
 ### Fixed

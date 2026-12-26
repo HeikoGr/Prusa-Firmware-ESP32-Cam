@@ -454,6 +454,31 @@ const ACTIONS = {
 		download('saved-photo.jpg', 'snapshot_' + now.toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.jpg');
 	},
 
+	/* the formatting runs in the background, its state is in json_input */
+	async format(el) {
+		if (!confirm('Format the microSD card? ALL videos, photos and logs on it are lost.')) {
+			return;
+		}
+		const out = byId('format_msg');
+		el.disabled = true;
+		try {
+			const response = await fetch('sd_format', { method: 'POST', body: new URLSearchParams({ confirm: 'erase' }) });
+			out.textContent = await response.text();
+			if (response.ok) {
+				let state;
+				do {
+					await new Promise((resolve) => setTimeout(resolve, 2000));
+					state = JSON.parse(await getText('json_input', 15000)).sd_status;
+				} while (state.startsWith('Formatting'));
+				out.textContent = state.startsWith('Card detected') ? 'Done, the card is empty' : 'Failed: ' + state;
+			}
+		} catch (error) {
+			out.textContent = 'The camera is not reachable';
+		}
+		el.disabled = false;
+		await loadData();
+	},
+
 	log: showLog,
 
 	logget() {

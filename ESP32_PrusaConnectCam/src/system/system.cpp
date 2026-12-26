@@ -884,6 +884,31 @@ void System_TaskSdCardCheck(void *pvParameters) {
   }
 }
 
+static volatile bool SdFormatRunning = false;  ///< the task of the formatting exists
+
+static void System_TaskSdFormat(void *pvParameters) {
+  SystemLog.FormatCard();
+  SdFormatRunning = false;
+  vTaskDelete(NULL);
+}
+
+/**
+ * @brief Format the micro SD card in an own task without the watchdog, it can take a minute
+ *
+ * @return bool - true = started
+ */
+bool System_StartSdFormat() {
+  if (true == SdFormatRunning) {
+    return false;
+  }
+  SdFormatRunning = true;
+  if (pdPASS != xTaskCreate(System_TaskSdFormat, "SdFormat", 5120, NULL, 1, NULL)) {
+    SdFormatRunning = false;
+    SystemLog.AddEvent(LogLevel_Error, F("SD: no memory for the formatting task"));
+  }
+  return SdFormatRunning;
+}
+
 /**
  * @brief Function for serial configuration task
  * 

@@ -1016,22 +1016,28 @@ void Server_InitWebServer_Actions() {
                   ok ? F("Last saved settings loaded") : F("No saved settings yet"));
   });
 
-  /* route to recover/reformat the SD card (destructive; POST + confirm) */
+  /* route to format the SD card (destructive; POST + confirm). The state is in json_input, sd_status.
+     The former value confirm=yes only recovered an unreadable card, it is not accepted for the formatting */
   server.on("/sd_format", HTTP_POST, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Warning, F("WEB server: /sd_format"));
     if (Server_CheckBasicAuth(request) == false)
       return;
 
-    /* require an explicit confirm so it can't be triggered by accident */
-    if (!request->hasParam("confirm", true) || request->getParam("confirm", true)->value() != "yes") {
+    if (!request->hasParam("confirm", true) || request->getParam("confirm", true)->value() != "erase") {
       request->send(400, F("text/plain"), F("Missing confirmation"));
       return;
     }
-
-    SystemLog.LogCloseFile();
-    bool ok = SystemLog.FormatCard();  /* the logger task opens the log file again */
-    request->send(ok ? 200 : 500, F("text/plain"),
-                  ok ? F("SD card recovered / reformatted OK") : F("SD recover failed - card not responding"));
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+    if (true == TimelapseAvi.IsRecording()) {
+      request->send(409, F("text/plain"), F("Stop the timelapse recording first"));
+      return;
+    }
+#endif
+    if (true == System_StartSdFormat()) {
+      request->send(202, F("text/plain"), F("Formatting..."));
+    } else {
+      request->send(503, F("text/plain"), F("Formatting is already running or can not start"));
+    }
   });
 
   /* route for change FLASH status */
@@ -1963,8 +1969,9 @@ char *Server_GetJsonData() {
   doc_json["net_dns"] = SystemWifiMngt.GetNetStaticDns();
   doc_json["image_rotation"] = SystemCamera.GetCameraImageRotation();
   doc_json["timelaps"] = Server_TranslateBoolToString(Connect.GetTimeLapsPhotoSaveStatus());
-  doc_json["sd_status"] = (SystemLog.GetCardDetectedStatus() == true) ? F("Card detected")
-                          : (SystemLog.GetCardMountFailed() == true) ? F("Corrupt - use Recover/Reformat below")
+  doc_json["sd_status"] = (SystemLog.GetCardFormatting() == true) ? F("Formatting...")
+                          : (SystemLog.GetCardDetectedStatus() == true) ? F("Card detected")
+                          : (SystemLog.GetCardMountFailed() == true) ? F("Corrupt - use Format SD card below")
                           : F("No card detected");
 #if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
   doc_json["tl_clean"] = Timelapse_GetClean();

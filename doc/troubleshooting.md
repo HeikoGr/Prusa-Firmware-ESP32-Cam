@@ -47,4 +47,4 @@ More in [`idf/README.md`](../idf/README.md).
 | Live video over mobile data does not start at once | Normal: wait 20–40 s, the app tries again. See [Video](video.md#webrtc). |
 | Update from the cloud fails in versions 1.1.x (`HTTP error: connection refused`) | GitHub changed the certificate of its server. Update with the file: download it from the release, tab **System**, **Update from File**. If the upload stops, restart the camera and try again. The settings are kept. |
 | **ESP32-S3 boards with version 1.1.2** (ESP32-S3-EYE 2.2, ESP32-S3-CAM): the camera restarts a few seconds after the start when a microSD card is inserted | Remove the card before the update, or flash over USB. |
-| The microSD card is not found or is corrupt | See [microSD card](hardware.md#sd_card); tab **System**, **Recover / Reformat SD**. |
+| The microSD card is not found or is corrupt | See [microSD card](hardware.md#sd_card); tab **System**, **Format SD card**. |
