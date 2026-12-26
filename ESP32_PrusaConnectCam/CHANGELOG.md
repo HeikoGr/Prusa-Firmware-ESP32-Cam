@@ -21,6 +21,13 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.61 — 2026-12-26
+
+### Added
+- **The oldest timelapse videos are deleted when the microSD card is almost full**: below 512 MB of free space until 1 GB is
+  free (small cards: 1/16 and 1/8 of the card, `TIMELAPS_CLEAN_*`). The newest video, the current recording, photos and other
+  files are kept, each deleted video is in the log. **On by default**, also after the update; switch in the tab Timelapse.
+
 ## 1.1.4-xiao-ov5640.60 — 2026-12-26
 
 ### Changed

@@ -868,6 +868,9 @@ void System_TaskSdCardCheck(void *pvParameters) {
     if (true == SystemLog.GetCardDetectedStatus()) {
       SystemLog.AddEvent(LogLevel_Verbose, F("Check card free space"));
       SystemLog.CheckCardSpace();
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+      Timelapse_CleanCard();
+#endif
     }
 
     SystemLog.AddEvent(LogLevel_Info, "CardStatus: " + String(SystemLog.GetCardDetectedStatus()) + " FileStatus: " + String(SystemLog.GetLogFileOpened()));

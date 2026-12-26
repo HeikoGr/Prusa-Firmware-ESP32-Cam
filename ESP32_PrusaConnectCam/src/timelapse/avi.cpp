@@ -13,6 +13,8 @@
 #include "../logging/log.h"
 #include <esp_heap_caps.h>
 #include <errno.h>
+#include <esp_task_wdt.h>
+#include "../system/cfg.h"
 
 AviRecorder TimelapseAvi;
 
@@ -447,6 +449,124 @@ bool AviRecorder::ReadFrame(uint32_t i_frame, uint8_t **o_buf, size_t *o_len, ui
 
   xSemaphoreGive(mutex);
   return (*o_buf != NULL);
+}
+
+/**
+   @brief Delete the oldest video in the timelapse folder. The name has the date and time, the smallest name is the oldest video.
+          The current (or last) recording and the newest video are never deleted, other files are ignored. The mutex is held: no
+          recording can start or write in the meantime.
+   @param o_name - full path of the deleted video, empty = there is nothing to delete
+   @param o_size - size of the deleted video [B]
+   @return true if a video was deleted
+*/
+bool AviRecorder::DeleteOldest(String *o_name, uint32_t *o_size) {
+  *o_name = "";
+  *o_size = 0;
+  bool ret = false;
+  const String prefix = String(TIMELAPS_PHOTO_FOLDER) + "/" + TIMELAPS_VIDEO_PREFIX;
+
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  File dir = SD_MMC.open(TIMELAPS_PHOTO_FOLDER);
+  if (dir && (true == dir.isDirectory())) {
+    String oldest = "";
+    String newest = "";
+    bool isDir = false;
+    for (String name = dir.getNextFileName(&isDir); name.length() > 0; name = dir.getNextFileName(&isDir)) {
+      if ((true == isDir) || (false == name.startsWith(prefix)) || (false == name.endsWith(TIMELAPS_VIDEO_SUFFIX))) {
+        continue;
+      }
+      if (name > newest) {
+        newest = name;
+      }
+      if ((name != path) && ((oldest.length() == 0) || (name < oldest))) {
+        oldest = name;
+      }
+    }
+    dir.close();
+
+    if ((oldest.length() > 0) && (oldest != newest)) {
+      File f = SD_MMC.open(oldest.c_str(), FILE_READ);
+      if (f) {
+        *o_size = f.size();
+        f.close();
+      }
+      *o_name = oldest;
+      ret = SD_MMC.remove(oldest.c_str());
+    }
+  }
+  xSemaphoreGive(mutex);
+  return ret;
+}
+
+static volatile bool cleanEnabled = false;  ///< automatic deletion of the oldest videos
+static bool cleanLoaded = false;            ///< cleanEnabled is loaded from the configuration
+static bool cleanFailed = false;            ///< deleting does not help (card error), no more deleting until the restart
+static bool cleanNothing = false;           ///< the message "nothing to delete" is already in the log
+
+bool Timelapse_GetClean() {
+  if (false == cleanLoaded) {
+    cleanEnabled = SystemConfig.LoadTimelapseClean();
+    cleanLoaded = true;
+  }
+  return cleanEnabled;
+}
+
+void Timelapse_SetClean(bool i_data) {
+  cleanEnabled = i_data;
+  cleanLoaded = true;
+  SystemConfig.SaveTimelapseClean(i_data);
+  SystemLog.AddEvent(LogLevel_Info, F("[AVI] Automatic deletion of old videos: "), String(i_data ? "enabled" : "disabled"));
+}
+
+/**
+   @brief Delete the oldest videos when the card is almost full. Called periodically from the task of the SD card.
+*/
+void Timelapse_CleanCard() {
+  if ((false == Timelapse_GetClean()) || (true == cleanFailed) || (false == SystemLog.GetCardDetectedStatus())) {
+    return;
+  }
+
+  /* both are 0 after a read error, then nothing is deleted */
+  const uint64_t total = SD_MMC.totalBytes();
+  uint64_t used = SD_MMC.usedBytes();
+  if ((0 == total) || (0 == used) || (used > total)) {
+    return;
+  }
+  const uint64_t start = min((uint64_t)TIMELAPS_CLEAN_START_MB * 1024 * 1024, total / 16);
+  const uint64_t stop = min((uint64_t)TIMELAPS_CLEAN_STOP_MB * 1024 * 1024, total / 8);
+  if ((total - used) >= start) {
+    cleanNothing = false;
+    return;
+  }
+
+  for (uint8_t i = 0; (i < TIMELAPS_CLEAN_MAX_FILES) && ((total - used) < stop) && (true == cleanEnabled); i++) {
+    String name;
+    uint32_t size = 0;
+    esp_task_wdt_reset();
+    if (false == TimelapseAvi.DeleteOldest(&name, &size)) {
+      if (name.length() > 0) {
+        cleanFailed = true;
+        SystemLog.AddEvent(LogLevel_Error, F("[AVI] SD card almost full, cannot delete the old video: "), name);
+      } else if (false == cleanNothing) {
+        cleanNothing = true;
+        SystemLog.AddEvent(LogLevel_Warning, F("[AVI] SD card almost full, there is no old video to delete"));
+      }
+      return;
+    }
+    SystemLog.AddEvent(LogLevel_Warning, "[AVI] SD card almost full, old video deleted: " + name + " (" + String(size / 1024) + " KB)");
+
+    /* a card with errors: do not delete all videos when the free space does not grow. Other files can be written meanwhile, so only for a larger video */
+    const uint64_t before = used;
+    used = SD_MMC.usedBytes();
+    if ((0 == used) || (used > total)) {
+      return;
+    }
+    if ((size > (8UL * 1024 * 1024)) && (used >= before)) {
+      cleanFailed = true;
+      SystemLog.AddEvent(LogLevel_Error, F("[AVI] Deleting old videos does not free the SD card, stopped until the restart. Check the card"));
+      return;
+    }
+  }
 }
 
 #endif // ENABLE_TIMELAPSE_VIDEO

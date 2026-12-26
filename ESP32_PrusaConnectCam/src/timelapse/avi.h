@@ -66,12 +66,17 @@ public:
   bool IsRecording();
   uint32_t GetFrameCount();
   String GetPath();
+  bool DeleteOldest(String *o_name, uint32_t *o_size);  ///< delete the oldest video, never the newest one or the current recording
   String GetErrorText();         ///< error of the last recording for the user, empty = no error
   uint32_t GetPlayableFrames();  ///< frames ReadFrame() can return, 0 = nothing to show
   bool ReadFrame(uint32_t i_frame, uint8_t **o_buf, size_t *o_len, uint32_t i_timeout);  ///< one JPEG frame of the running or last recording
 };
 
 extern AviRecorder TimelapseAvi;  ///< global timelapse AVI recorder
+
+void Timelapse_CleanCard();            ///< delete the oldest videos when the card is almost full
+void Timelapse_SetClean(bool);         ///< automatic deletion on/off, saved in the configuration
+bool Timelapse_GetClean();
 
 #endif // ENABLE_TIMELAPSE_VIDEO
 /* EOF */

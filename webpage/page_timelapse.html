@@ -10,6 +10,7 @@
 		<p class="hint" id="tl_msg"></p>
 		<p class="line" title="Starts the recording when the printer starts to print, and stops it at the end of the print."><label class="switch"><input type="checkbox" id="pl_autoid" data-bind="pl_auto" data-set="pl_auto?" data-onoff><span class="checkbox_slider round"></span></label> Record every print</p>
 		<p class="line" title="Save each photo also to the microSD card, independent of the video."><label class="switch"><input type="checkbox" id="timelapsid" data-bind="timelaps" data-set="set_bool?timelaps_enable="><span class="checkbox_slider round"></span></label> Save images to microSD</p>
+		<p class="line" title="Deletes the oldest timelapse videos when less than 512 MB are free (less on small cards). The newest video and photos are kept."><label class="switch"><input type="checkbox" id="tl_cleanid" data-bind="tl_clean" data-set="set_bool?timelapse_clean="><span class="checkbox_slider round"></span></label> Delete the oldest videos when the card is almost full</p>
 		<p class="hint">The video gets one frame with every photo, see the trigger interval in the tab Camera.</p>
 		<p class="pc3">Printer (PrusaLink)</p>
 		<p class="line">Status: <b id="pl_status">-</b></p>

@@ -179,6 +179,7 @@ void Configuration::DefaultCfg() {
   SaveCameraImageExifRotation(FACTORY_CFG_IMAGE_EXIF_ROTATION);
   SaveStreamFrameSize(STREAM_FRAME_SIZE_PHOTO);
   SaveTimeLapseFunctionStatus(FACTORY_CFG_TIMELAPS_ENABLE);
+  SaveTimelapseClean(FACTORY_CFG_TIMELAPS_CLEAN);
   SaveExternalTemperatureSensorEnable(FACTORY_CFG_ENABLE_EXT_SENSOR);
   SaveExternalTemperatureSensorUnit(FACTORY_CFG_EXT_SENSOR_UNIT);
   SavePrusaLinkIp(PRUSALINK_DEFAULT_IP);
@@ -896,6 +897,16 @@ void Configuration::SaveTimeLapseFunctionStatus(bool i_data) {
 }
 
 /**
+   @info Save automatic deletion of the oldest timelapse videos
+   @param bool - value
+   @return none
+*/
+void Configuration::SaveTimelapseClean(bool i_data) {
+  Log->AddEvent(LogLevel_Verbose, F("Save automatic deletion of old videos: "), String(i_data));
+  SaveBool(EEPROM_ADDR_TIMELAPS_CLEAN_START, i_data);
+}
+
+/**
    @info Save external temperature sensor enable
    @param bool - value
    @return none
@@ -1504,6 +1515,21 @@ bool Configuration::LoadTimeLapseFunctionStatus() {
   }
 
   return (bool) ret;
+}
+
+/**
+ * @brief Load automatic deletion of the oldest timelapse videos
+ * 
+ * @return bool - status
+ */
+bool Configuration::LoadTimelapseClean() {
+  uint8_t ret = EEPROM.read(EEPROM_ADDR_TIMELAPS_CLEAN_START);
+  if (ret > 1) {
+    ret = FACTORY_CFG_TIMELAPS_CLEAN;  /* new item after the FW update */
+  }
+  Log->AddEvent(LogLevel_Info, F("Automatic deletion of old videos: "), String(ret));
+
+  return (1 == ret);
 }
 
 /**

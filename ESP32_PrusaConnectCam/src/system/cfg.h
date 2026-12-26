@@ -76,6 +76,7 @@ public:
   void SaveCameraImageExifRotation(uint8_t);
   void SaveStreamFrameSize(uint8_t);
   void SaveTimeLapseFunctionStatus(bool);
+  void SaveTimelapseClean(bool);
   void SaveExternalTemperatureSensorEnable(bool);
   void SaveExternalTemperatureSensorUnit(uint8_t);
   void SavePrusaLinkIp(String);
@@ -127,6 +128,7 @@ public:
   uint8_t LoadCameraImageExifRotation();
   uint8_t LoadStreamFrameSize();
   bool LoadTimeLapseFunctionStatus();
+  bool LoadTimelapseClean();
   bool LoadExternalTemperatureSensorEnable();
   uint8_t LoadExternalTemperatureSensorUnit();
   String LoadPrusaLinkIp();

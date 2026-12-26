@@ -1464,6 +1464,14 @@ void Server_InitWebServer_Sets() {
       response = true;
     }
 
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+    /* set automatic deletion of the oldest timelapse videos */
+    if (request->hasParam("timelapse_clean")) {
+      Timelapse_SetClean(Server_TransfeStringToBool(request->getParam("timelapse_clean")->value()));
+      response = true;
+    }
+#endif
+
     /* set external temperature sensor enable */
     if (request->hasParam("extsens_enable")) {
       SystemLog.AddEvent(LogLevel_Verbose, F("Set enable ext temperature"));
@@ -2005,6 +2013,7 @@ char *Server_GetJsonData() {
                           : (SystemLog.GetCardMountFailed() == true) ? F("Corrupt - use Recover/Reformat below")
                           : F("No card detected");
 #if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+  doc_json["tl_clean"] = Timelapse_GetClean();
   /* "detected" only means mounted and readable */
   if ((true == SystemLog.GetCardDetectedStatus()) && (TimelapseAvi.GetErrorText().length() > 0)) {
     doc_json["sd_status"] = F("Card detected, but the last recording failed - see the tab Timelapse");

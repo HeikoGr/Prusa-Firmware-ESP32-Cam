@@ -32,7 +32,7 @@
    firmware. Track local modifications with FW_VARIANT_VERSION and CHANGELOG.md. */
 #define SW_VERSION                  "1.1.4"                 ///< upstream base SW version (from GitHub)
 #define FW_VARIANT                  "XIAO ESP32-S3 + OV2640/OV3660/OV5640" ///< hardware/feature variant name
-#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.60"  ///< variant version - bump on every change, see CHANGELOG.md
+#define FW_VARIANT_VERSION          "1.1.4-xiao-ov5640.61"  ///< variant version - bump on every change, see CHANGELOG.md
 #define SW_BUILD_TIME               __DATE__ " " __TIME__   ///< build date and time. Expanded only in var.cpp, the build scripts compile var.cpp in every build
 #define SW_BUILD_MAX_LEN            48                      ///< max length of SW_BUILD incl. NUL
 #define SW_BUILD                    SwBuild                 ///< build: date, time and ELF SHA256, the same in all files. var.cpp, completed in setup()
@@ -264,6 +264,10 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define TIMELAPS_VIDEO_PREFIX       "tl_"                   ///< timelapse video file-name prefix
 #define TIMELAPS_VIDEO_SUFFIX       ".avi"                  ///< timelapse video file type
 #define TIMELAPS_VIDEO_FPS          10                      ///< timelapse video playback frames per second
+/* Automatic deletion of the oldest videos (switch in the tab Timelapse). The limits are smaller on small cards: at most 1/16 and 1/8 of the card */
+#define TIMELAPS_CLEAN_START_MB     512                     ///< delete the oldest videos when less space is free [MB]
+#define TIMELAPS_CLEAN_STOP_MB      1024                    ///< delete until this space is free [MB]
+#define TIMELAPS_CLEAN_MAX_FILES    10                      ///< maximum count of deleted videos in one check (every TASK_SDCARD)
 
 /* --------------- PRUSALINK CFG ----------------*/
 /* Poll the printer's local PrusaLink API (v1) for print state, to auto
@@ -325,6 +329,7 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define FACTORY_CFG_NETWORK_STATIC_DNS        F("255.255.255.255") ///< Static DNS
 #define FACTORY_CFG_IMAGE_EXIF_ROTATION       1                 ///< Image rotation 1 - 0°, 6 - 90°, 3 - 180°, 8 - 270°
 #define FACTORY_CFG_TIMELAPS_ENABLE           0                 ///< enable timelaps functionality
+#define FACTORY_CFG_TIMELAPS_CLEAN            1                 ///< delete the oldest timelapse videos when the microSD card is almost full
 #define FACTORY_CFG_ENABLE_EXT_SENSOR         0                 ///< enable DHT22 sensor
 #define FACTORY_CFG_EXT_SENSOR_UNIT           0                 ///< 0 = celsius, 1 = fahrenheit
 #define FACTORY_CFG_WIFI_EAP_ENABLE           0                 ///< enable WiFi Enterprise (PEAP), 1 = enabled
@@ -500,6 +505,9 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
 #define EEPROM_ADDR_STREAM_FRAMESIZE_START        (EEPROM_ADDR_REFRESH_INTERVAL_U16_START + EEPROM_ADDR_REFRESH_INTERVAL_U16_LENGTH)    ///< frame size of the stream. After the FW update the value is 0xFF (new item) = same as the photo
 #define EEPROM_ADDR_STREAM_FRAMESIZE_LENGTH       1
 
+#define EEPROM_ADDR_TIMELAPS_CLEAN_START          (EEPROM_ADDR_STREAM_FRAMESIZE_START + EEPROM_ADDR_STREAM_FRAMESIZE_LENGTH)            ///< automatic deletion of the oldest videos. After the FW update the value is 0xFF (new item) = FACTORY_CFG_TIMELAPS_CLEAN
+#define EEPROM_ADDR_TIMELAPS_CLEAN_LENGTH         1
+
 #define EEPROM_SIZE (EEPROM_ADDR_REFRESH_INTERVAL_LENGTH + EEPROM_ADDR_FINGERPRINT_LENGTH + EEPROM_ADDR_TOKEN_LENGTH + \
                      EEPROM_ADDR_FRAMESIZE_LENGTH + EEPROM_ADDR_BRIGHTNESS_LENGTH + EEPROM_ADDR_CONTRAST_LENGTH + \
                      EEPROM_ADDR_SATURATION_LENGTH + EEPROM_ADDR_HMIRROR_LENGTH + EEPROM_ADDR_VFLIP_LENGTH + \
@@ -518,7 +526,8 @@ static_assert((LOGS_MSG_MAX_LEN + 16) <= (LOGS_QUEUE_SIZE / 2), "LOGS_MSG_MAX_LE
                      EEPROM_ADDR_EXT_SENS_ENABLE_LENGTH + EEPROM_ADDR_EXT_SENS_UNIT_LENGTH + \
                      EEPROM_ADDR_PRUSALINK_IP_LENGTH + EEPROM_ADDR_PRUSALINK_KEY_LENGTH + EEPROM_ADDR_WIFI_EAP_ENABLE_LENGTH + \
                      EEPROM_ADDR_WIFI_EAP_IDENTITY_LENGTH + EEPROM_ADDR_WIFI_EAP_USERNAME_LENGTH + EEPROM_ADDR_WIFI_EAP_PASSWORD_LENGTH + \
-                     EEPROM_ADDR_REFRESH_INTERVAL_U16_LENGTH + EEPROM_ADDR_STREAM_FRAMESIZE_LENGTH)    ///< how many bits do we need for eeprom memory
+                     EEPROM_ADDR_REFRESH_INTERVAL_U16_LENGTH + EEPROM_ADDR_STREAM_FRAMESIZE_LENGTH + \
+                     EEPROM_ADDR_TIMELAPS_CLEAN_LENGTH)    ///< how many bits do we need for eeprom memory
 
 #endif
 

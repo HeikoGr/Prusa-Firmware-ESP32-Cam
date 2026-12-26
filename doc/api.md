@@ -49,6 +49,7 @@ Replace `IP` with the address of the camera. With the login switched on (tab **A
 | `http://IP/prusalink_status` | Printer state over PrusaLink |
 | `http://IP/pl_thumb` | Preview image (PNG) of the current print |
 | `http://IP/pl_auto?on`, `?off` | Record every print on/off |
+| `http://IP/set_bool?timelapse_clean=true`, `=false` | Delete the oldest videos when the card is almost full |
 
 ### System
 
