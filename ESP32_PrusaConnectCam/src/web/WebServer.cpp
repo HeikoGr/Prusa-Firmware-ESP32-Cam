@@ -75,7 +75,21 @@ static bool Server_SdListFolder(const String &i_folder, String &o_list, uint16_t
 }
 
 /**
-   @brief Delete files in one folder on the SD card
+   @brief Check if the file is the running recording. It must not be deleted: FatFs has no lock for open files (CONFIG_FATFS_FS_LOCK = 0),
+          the next write of the recording goes to released clusters and can damage the file system
+   @param const String & - full path of the file
+   @return bool - true = running recording
+*/
+static bool Server_SdIsRecording(const String &i_path) {
+#if (defined(ENABLE_TIMELAPSE_VIDEO) && (true == ENABLE_TIMELAPSE_VIDEO))
+  return (true == TimelapseAvi.IsRecording()) && (i_path == TimelapseAvi.GetPath());
+#else
+  return false;
+#endif
+}
+
+/**
+   @brief Delete files in one folder on the SD card, except the running recording
    @param const String & - full path of the folder
    @param uint16_t & - count of the deleted files
    @param uint16_t - maximum count of the deleted files in one request
@@ -94,6 +108,9 @@ static bool Server_SdDeleteFolderFiles(const String &i_path, uint16_t &o_deleted
       if (NULL != o_dirs) {
         o_dirs->push_back(name);
       }
+      continue;
+    }
+    if (true == Server_SdIsRecording(i_path + "/" + name)) {
       continue;
     }
     if (o_deleted >= i_max) {
@@ -470,76 +487,13 @@ void Server_InitWebServer_WebPages() {
     request->send(200, "text/plain", SystemLog.GetErrorLog());
   });
 
-  /* route to list photo files on the SD card (timelapse folder) with links */
+  /* the list of the files is in the tab Timelapse, this is the address of the former page */
   server.on("/sd_files", HTTP_GET, [](AsyncWebServerRequest* request) {
-    SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /sd_files"));
-    if (Server_CheckBasicAuth(request) == false)
-      return;
-
-    if (false == SystemLog.GetCardDetectedStatus()) {
-      request->send(404, F("text/plain"), F("Micro SD card not found"));
-      return;
-    }
-
-    /* Static page SHELL only - no SD access here, so it ALWAYS renders (buttons
-       visible even if the card is huge or the scan misbehaves). The file list is
-       fetched separately from /sd_list (capped) and filled in by JS. */
-    request->send(200, F("text/html"), F(
-      "<!DOCTYPE html><html><head><meta charset='utf-8'>"
-      "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-      "<title>SD files</title><style>body{font-family:sans-serif;margin:1em}"
-      "a{color:#0a7;text-decoration:none}td,th{padding:3px 12px;text-align:left}"
-      "tr:nth-child(even){background:#f3f3f3}"
-      ".btn{padding:6px 14px;margin:4px 6px 4px 0;cursor:pointer}"
-      "#msg{margin-left:8px;color:#0a7}</style></head><body>"
-      "<h3>Files on SD card (/timelapse)</h3>"
-      "<p><a href='/#timelapse'>&larr; Back</a></p>"
-      "<p><button class='btn' onclick='downloadSel()'>Download selected</button>"
-      "<button class='btn' onclick='deleteSel()'>Delete selected</button>"
-      "<button class='btn' onclick='deleteAll()'>Delete ALL</button>"
-      "<span id='msg'></span></p>"
-      "<table><thead><tr><th><input type='checkbox' id='all' onclick='toggleAll(this.checked)'></th>"
-      "<th>File</th><th>Size</th></tr></thead><tbody id='rows'></tbody></table>"
-      "<p id='cnt'>Loading file list...</p>"
-      "<script>"
-      "var FOLDER='/timelapse';"
-      "function sel(){return Array.prototype.slice.call(document.querySelectorAll('.ck')).filter(function(c){return c.checked}).map(function(c){return c.value})}"
-      "function toggleAll(v){document.querySelectorAll('.ck').forEach(function(c){c.checked=v})}"
-      "function load(){var x=new XMLHttpRequest();x.onreadystatechange=function(){if(x.readyState==4){"
-      "var rows=document.getElementById('rows'),cnt=document.getElementById('cnt');"
-      "if(x.status!=200){cnt.innerText='SD card not available';return;}"
-      "var t=x.responseText, lines=t.length?t.split('\\n'):[], html='', n=0, trunc=false;"
-      "for(var i=0;i<lines.length;i++){if(!lines[i])continue;"
-      "if(lines[i]=='TRUNC'){trunc=true;continue;}"
-      "var p=lines[i].split('\\t'),nm=p[0],sz=p[1]||'';"
-      "html+=\"<tr><td><input type='checkbox' class='ck' value='\"+nm+\"'></td><td><a href='/sd_get?path=\"+FOLDER+'/'+encodeURIComponent(nm)+\"'>\"+nm+\"</a></td><td align='right'>\"+sz+\" B</td></tr>\";n++;}"
-      "rows.innerHTML=html;cnt.innerText=n+' file(s)'+(trunc?' (first '+n+' shown; use Delete ALL to clear the backlog)':'');}};"
-      "x.open('GET','/sd_list',true);x.send();}"
-      "function downloadSel(){var f=sel();if(!f.length){alert('No files selected');return}"
-      "var i=0;(function next(){if(i>=f.length)return;var a=document.createElement('a');"
-      "a.href='/sd_get?path='+FOLDER+'/'+encodeURIComponent(f[i]);a.download=f[i].split('/').pop();"
-      "document.body.appendChild(a);a.click();document.body.removeChild(a);i++;setTimeout(next,800)})()}"
-      "function deleteSel(){var f=sel();if(!f.length){alert('No files selected');return}"
-      "if(!confirm('Delete '+f.length+' file(s)? This cannot be undone.'))return;"
-      "var m=document.getElementById('msg');m.innerText=' deleting...';"
-      "var x=new XMLHttpRequest();x.onreadystatechange=function(){if(x.readyState==4){"
-      "m.innerText=' '+x.responseText;setTimeout(function(){location.reload()},700)}};"
-      "x.open('POST','/sd_delete',true);x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');"
-      "x.send('confirm=yes&files='+encodeURIComponent(f.join(',')))}"
-      "function deleteAll(){if(!confirm('Delete ALL files in /timelapse? This cannot be undone.'))return;"
-      "var m=document.getElementById('msg');m.innerText=' deleting all...';"
-      "function round(){var x=new XMLHttpRequest();x.onreadystatechange=function(){if(x.readyState==4){"
-      "m.innerText=' '+x.responseText;"
-      "if(x.responseText.indexOf('more remain')>=0){round();}else{setTimeout(function(){location.reload()},700);}}};"
-      "x.open('POST','/sd_delete_all',true);x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');"
-      "x.send('confirm=yes');}round();}"
-      "load();"
-      "</script></body></html>"));
+    request->redirect("/#timelapse");
   });
 
-  /* data endpoint for the SD files page: capped, plain-text "name<TAB>size" per
-     line (a final "TRUNC" line if the cap was hit). Kept small and separate so
-     the page shell above always renders. */
+  /* list of the files for the tab Timelapse: plain-text "name<TAB>size" per
+     line, a final "TRUNC" line if the maximum count was reached. */
   server.on("/sd_list", HTTP_GET, [](AsyncWebServerRequest* request) {
     SystemLog.AddEvent(LogLevel_Verbose, F("WEB server: /sd_list"));
     if (Server_CheckBasicAuth(request) == false)
@@ -628,7 +582,7 @@ void Server_InitWebServer_WebPages() {
         continue;
       }
       String full = folder + name;
-      if (SD_MMC.exists(full.c_str()) && SD_MMC.remove(full.c_str())) {
+      if ((false == Server_SdIsRecording(full)) && SD_MMC.exists(full.c_str()) && SD_MMC.remove(full.c_str())) {
         deleted++;
       } else {
         failed++;

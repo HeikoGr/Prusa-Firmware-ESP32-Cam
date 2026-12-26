@@ -7,6 +7,7 @@
  *   data-bind="key"   show the value of json_input[key] (checkbox state, input/select value or text)
  *   data-on="key"     show "On" / "Off" for json_input[key]
  *   data-bar="key"    progress bar, json_input[key] is a percentage
+ *   data-mb="key"     show a size, json_input[key] is in MB
  *   data-set="url"    on change send the new value to url + value
  *   data-say          show the firmware response to the user
  *   data-onoff        data-set of a checkbox sends "on" / "off" instead of true / false
@@ -19,6 +20,25 @@ const byId = (id) => document.getElementById(id);
 const all = (selector) => document.querySelectorAll(selector);
 const isOn = (value) => value === true || value === 'true';   /* firmware sends bool as true/false or "true"/"" */
 const notify = (message) => alert(message);                   /* the single place where the user is notified */
+
+/* [B] as "812 B", "46.3 KB", "1.27 GB" */
+function formatSize(bytes) {
+	const units = ['B', 'KB', 'MB', 'GB'];
+	let i = 0;
+	while (bytes >= 1024 && i < units.length - 1) {
+		bytes /= 1024;
+		i++;
+	}
+	return bytes.toFixed(i == 0 || bytes >= 100 ? 0 : bytes >= 10 ? 1 : 2) + ' ' + units[i];
+}
+
+function download(url, name) {
+	const link = document.body.appendChild(document.createElement('a'));
+	link.href = url;
+	link.download = name;
+	link.click();
+	link.remove();
+}
 
 /* ---------- communication with the firmware ---------- */
 
@@ -59,6 +79,9 @@ async function loadData() {
 	});
 	all('[data-bar]').forEach((el) => {
 		el.style.width = el.textContent = value(el.dataset.bar) + '%';
+	});
+	all('[data-mb]').forEach((el) => {
+		el.textContent = formatSize(Number(value(el.dataset.mb)) * 1024 * 1024);
 	});
 
 	/* only the resolutions supported by the camera module, bit N = framesize N */
@@ -301,6 +324,112 @@ async function uploadFirmware() {
 	}
 }
 
+/* ---------- logs (system page) ---------- */
+
+async function showLog(el) {
+	const reload = byId('log_reload');
+	const url = el.dataset.url;
+	const text = byId('log_text');
+	if (el != reload) {
+		reload.dataset.url = url;
+		reload.dataset.name = el.dataset.name;
+		byId('log_title').textContent = el.textContent;
+		text.textContent = 'Loading...';
+	}
+	byId('log_row').hidden = false;
+	let log;
+	try {
+		log = await getText(url);
+	} catch (error) {
+		log = 'The camera is not reachable';
+	}
+	if (reload.dataset.url == url) {   /* another log can be opened meanwhile */
+		text.textContent = log || 'The log is empty.';
+		text.scrollTop = text.scrollHeight;   /* the newest messages are at the end */
+	}
+}
+
+/* ---------- files on the microSD card (timelapse page) ---------- */
+
+const fileUrl = (file) => 'sd_get?path=' + encodeURIComponent('/timelapse/' + file);
+const selectedFiles = () => {
+	const files = [...all('#files_tb tbody input:checked')].map((box) => box.value);
+	if (!files.length) {
+		byId('files_msg').textContent = 'No files selected';
+	}
+	return files;
+};
+
+/* message: result of the previous action, shown before the count of the files */
+async function loadFiles(message) {
+	const out = byId('files_msg');
+	out.textContent = (message ? message + '. ' : '') + 'Loading...';
+	let lines;
+	try {
+		const response = await fetch('sd_list');
+		if (!response.ok) {
+			throw new Error('sd_list: ' + response.status);
+		}
+		lines = (await response.text()).split('\n').filter((line) => line);
+	} catch (error) {
+		out.textContent = 'The SD card is not available';
+		return;
+	}
+	const body = document.querySelector('#files_tb tbody');
+	if (!body) {
+		return;   /* another tab was opened meanwhile */
+	}
+	const more = lines.includes('TRUNC');   /* the list of the firmware has a limit */
+	const files = lines.filter((line) => line != 'TRUNC').map((line) => {
+		const [name, size] = line.split('\t');
+		return { name: name, size: Number(size), video: name.endsWith('.avi') };
+	});
+	files.sort((a, b) => (b.video - a.video) || (a.name < b.name ? 1 : -1));   /* videos first, the newest at the top */
+
+	byId('files_all').checked = false;
+	body.replaceChildren(...files.map((file) => {
+		const row = document.createElement('tr');
+		const recording = cameraStatus && cameraStatus.tl_rec && file.name == cameraStatus.tl_name;
+		const box = row.insertCell().appendChild(document.createElement('input'));
+		box.type = 'checkbox';
+		box.value = file.name;
+		box.disabled = recording;
+		box.setAttribute('aria-label', 'Select ' + file.name);
+		const cell = row.insertCell();
+		if (recording) {
+			cell.textContent = file.name + ' (recording)';
+		} else {
+			const link = cell.appendChild(document.createElement('a'));
+			link.href = fileUrl(file.name);
+			link.download = file.name.split('/').pop();
+			link.textContent = file.name;
+		}
+		const size = row.insertCell();
+		size.textContent = formatSize(file.size);
+		size.title = file.size + ' B';
+		return row;
+	}));
+	const total = files.reduce((sum, file) => sum + file.size, 0);
+	out.textContent = (message ? message + '. ' : '') + (files.length ? (more ? 'The first ' : '') + files.length + ' file(s), ' + formatSize(total) : 'No files');
+}
+
+/* the firmware deletes a limited count of the files in one request */
+async function deleteFiles(url, params) {
+	let text = '';
+	try {
+		do {
+			byId('files_msg').textContent = (text || 'Deleting') + '...';
+			const response = await fetch(url, { method: 'POST', body: new URLSearchParams(params) });
+			text = await response.text();
+		} while (text.includes('more remain') && byId('files_msg'));
+	} catch (error) {
+		text = 'The camera is not reachable';
+	}
+	if (byId('files_msg')) {
+		await loadFiles(text);
+	}
+}
+
 /* ---------- actions of the buttons: data-act="name" ---------- */
 
 const ACTIONS = {
@@ -320,8 +449,53 @@ const ACTIONS = {
 		}).catch(() => {});
 	},
 
-	open(el) {
-		window.open(el.dataset.url);
+	snapshot() {
+		const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);   /* local time */
+		download('saved-photo.jpg', 'snapshot_' + now.toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-') + '.jpg');
+	},
+
+	log: showLog,
+
+	logget() {
+		const el = byId('log_reload');
+		download(el.dataset.url, el.dataset.name);
+	},
+
+	logclose() {
+		byId('log_row').hidden = true;
+	},
+
+	/* show / hide the files on the microSD card */
+	files() {
+		byId('files').hidden = !byId('files').hidden;
+		if (!byId('files').hidden) {
+			loadFiles();
+		}
+	},
+
+	filesload() {
+		loadFiles();
+	},
+
+	async filesget() {
+		const files = selectedFiles();
+		for (const file of files) {
+			download(fileUrl(file), file.split('/').pop());
+			await new Promise((resolve) => setTimeout(resolve, 800));   /* the browser ignores downloads started at once */
+		}
+	},
+
+	async filesdelete() {
+		const files = selectedFiles();
+		if (files.length && confirm('Delete ' + files.length + ' file(s)? This cannot be undone.')) {
+			await deleteFiles('sd_delete', { confirm: 'yes', files: files.join(',') });
+		}
+	},
+
+	async filesclear() {
+		if (confirm('Delete ALL photos and videos on the microSD card? This cannot be undone.')) {
+			await deleteFiles('sd_delete_all', { confirm: 'yes' });
+		}
 	},
 
 	reload() {
@@ -478,7 +652,7 @@ document.addEventListener('click', (event) => {
 	if (el.dataset.act) {
 		event.preventDefault();
 		ACTIONS[el.dataset.act](el);
-	} else if (!el.target) {
+	} else if (!el.target && !el.hasAttribute('download')) {
 		/* tabs and the pages in the footer are loaded into the content, external links have target="_blank" */
 		event.preventDefault();
 		loadPage(el);
@@ -493,6 +667,11 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('change', (event) => {
 	const el = event.target;
+	if (el.id == 'files_all') {
+		all('#files_tb tbody input:not(:disabled)').forEach((box) => {
+			box.checked = el.checked;
+		});
+	}
 	if (el.dataset.set) {
 		const checked = el.hasAttribute('data-onoff') ? (el.checked ? 'on' : 'off') : el.checked;
 		sendValue(el, (el.type == 'checkbox') ? checked : el.value);

@@ -21,6 +21,17 @@ Version format: `1.1.4-xiao-ov5640.N`, where `1.1.4` is the upstream base and
 
 ---
 
+## 1.1.4-xiao-ov5640.62 — 2026-12-26
+
+### Fixed
+- **Deleting files during a recording** ("Delete ALL", "Delete selected") also deleted the running recording. The next frame
+  then failed with a write error (errno 5) and the file system of the card could be damaged. The running recording is now kept.
+
+### Changed
+- **Files on the microSD card and the logs are shown in the web interface**, in the tabs Timelapse and System, not on empty
+  pages. The files are sorted (videos first, the newest at the top), with readable sizes and the total size.
+- "Download snapshot" saves the photo as a file with date and time. The capacity of the card is shown in GB.
+
 ## 1.1.4-xiao-ov5640.61 — 2026-12-26
 
 ### Added

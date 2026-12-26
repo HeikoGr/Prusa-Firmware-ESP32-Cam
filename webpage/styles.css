@@ -609,6 +609,62 @@ td.w2:not([align]) {
     vertical-align: middle;
     margin-right: 4px;
 }
+/* list of the files on the microSD card, logs */
+.box {
+    margin: 8px 0;
+    padding: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+}
+.box .scroll {
+    max-height: 340px;
+    margin: 8px 0 0;
+    overflow: auto;
+}
+.box .row {
+    align-items: center;
+}
+.box .btn_save,
+[data-act="log"] {
+    width: auto;
+    padding: 0 14px;
+    white-space: nowrap;
+}
+#log_text {
+    font: 400 11px/16px var(--mono);
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#files_tb {
+    width: 100%;
+    border-collapse: collapse;
+    font: 400 12px/18px var(--ff);
+    text-align: left;
+}
+#files_tb th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    color: var(--ink3);
+    font-weight: 500;
+}
+#files_tb th,
+#files_tb td {
+    padding: 4px 8px 4px 0;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+#files_tb th:first-child,
+#files_tb td:first-child {
+    width: 24px;
+}
+#files_tb th:last-child,
+#files_tb td:last-child {
+    text-align: right;
+    white-space: nowrap;
+}
 /* ----- styles auth ----- */
 .pa1 {
     text-align: left;
@@ -805,10 +861,10 @@ td.w2:not([align]) {
         font-size: 15px;
     }
     /* forms: the label above its control */
-    #content table:not(#wifi_ntw),
-    #content :not(#wifi_ntw) > tbody,
-    #content :not(#wifi_ntw) > tbody > tr,
-    #content :not(#wifi_ntw) > tbody > tr > td {
+    #content table:not(#wifi_ntw, #files_tb),
+    #content :not(#wifi_ntw, #files_tb) > tbody,
+    #content :not(#wifi_ntw, #files_tb) > tbody > tr,
+    #content :not(#wifi_ntw, #files_tb) > tbody > tr > td {
         display: block;
         width: auto !important;
     }

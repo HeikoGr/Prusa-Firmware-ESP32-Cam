@@ -55,7 +55,7 @@ The home page shows the last photo. **Start stream** shows the [MJPEG stream](vi
 | **Timelapse** | Timelapse video (MJPEG-AVI on the microSD card, one frame with each photo): start and stop, the recording so far plays in the page. Files on the microSD card: download and delete. **Delete the oldest videos when the card is almost full** (on by default): below 512 MB the oldest videos are deleted until 1 GB is free (small cards: 1/16 and 1/8 of the card); the newest video and photos are kept. **Record every print**: over PrusaLink (IP address and API key of the printer) the recording starts when the printing really starts (not with levelling and heating) and stops at the end of the print; an OV5640 with autofocus focuses before it |
 | **Wi-Fi** | Wi-Fi network, static IP address, switching off the service AP. Wi-Fi Enterprise (WPA2-Enterprise, PEAP-MSCHAPv2, without certificate) is **experimental and not tested** |
 | **Authentication** | Login for the web page (default admin:admin) |
-| **System** | Status of Prusa Connect (HTTP and Socket.IO), Wi-Fi, uptime, MCU temperature, free RAM and PSRAM, firmware version, variant and build. microSD card: status, size, use, **Recover / Reformat SD**. Hostname (mDNS). Firmware update from a file. Log level and logs (**Get logs**, **Boot log**, **Error log**) |
+| **System** | Status of Prusa Connect (HTTP and Socket.IO), Wi-Fi, uptime, MCU temperature, free RAM and PSRAM, firmware version, variant and build. microSD card: status, size, use, **Recover / Reformat SD**. Hostname (mDNS). Firmware update from a file. Log level and logs (**Log**, **Boot log**, **Error log**) |
 | **Temperature** | External sensor DHT22/DHT11, see [Hardware tips](hardware.md#ext_temp) |
 
 <a name="service_ap"></a>

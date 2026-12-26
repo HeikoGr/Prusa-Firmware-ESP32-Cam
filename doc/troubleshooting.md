@@ -9,7 +9,7 @@
 <a name="logs"></a>
 ## Logs
 
-- **System** tab: **Get logs** (current start), **Boot log** (the start), **Error log** (warnings and errors). The log
+- **System** tab: **Log** (current start), **Boot log** (the start), **Error log** (warnings and errors). The log
   level is set there too.
 - With a microSD card (FAT32), the logs are also saved on the card: one file per start (`SysLog_0000.log`,
   `SysLog_0001.log`, ...), each up to 1 MB, the 100 newest files are kept. The largest tested card has 32 GB.
